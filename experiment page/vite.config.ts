@@ -11,6 +11,8 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (/node_modules[/\\](three|three-stdlib)[/\\]/.test(id)) return 'three';
+          if (/node_modules[/\\](react|react-dom|scheduler|react-is)[/\\]/.test(id)) return 'react';
+          if (/node_modules[/\\](recharts|d3-[^/\\]+|victory-vendor)[/\\]/.test(id)) return 'chart';
         },
       },
     },

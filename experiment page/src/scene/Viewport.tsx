@@ -1,0 +1,201 @@
+import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Canvas, useThree } from '@react-three/fiber';
+import { Grid, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
+import { Color, InstancedMesh, Object3D, Vector3 } from 'three';
+import type { OrbitControls as Controls } from 'three-stdlib';
+import { Box as BoxIcon, LocateFixed, Radio, SlidersHorizontal, Waves } from 'lucide-react';
+import { useApp } from '../app/store';
+import { localized } from '../domain/config';
+import { ambientCO2, ambientPM, density, flowFor, power, samplingOpen, type Simulation } from '../domain/simulation';
+import { BioNode, Branch, DryFilter, Hub, clusterPosition, hubAt, pmAt, positions } from './Assemblies';
+import { Plate, type Point } from './Geometry';
+import { parts } from './parts';
+import { useLabels } from '../app/ui';
+
+function canGL() {
+  if(new URLSearchParams(location.search).has('2d')) return false;
+  try {
+    const cn=document.createElement('canvas');
+    const gl=cn.getContext('webgl2');
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
+  } catch {return false;}
+}
+class SceneBoundary extends Component<{fallback:ReactNode;children:ReactNode},{failed:boolean}> {
+  state={failed:false};
+  static getDerivedStateFromError(){return {failed:true};}
+  render(){return this.state.failed?this.props.fallback:this.props.children;}
+}
+const extraHub=(index:number):Point=>index===0?hubAt:[(index%4)*.63-1.2,0,2.3+Math.floor(index/4)*1.35];
+function CameraRig({count}: {count:number}) {
+  const c=useRef<Controls>(null);
+  const ortho=useApp(s=>s.ortho);
+  const rotate=useApp(s=>s.rotate);
+  const reduced=useApp(s=>s.reduced);
+  const command=useApp(s=>s.camera);
+  const revision=useApp(s=>s.cameraRevision);
+  const mode=useApp(s=>s.mode);
+  const selection=useApp(s=>s.selectedNode);
+  const {size}=useThree();
+  const span=count>5?15:count>3?13.8:12;
+  const zoom=Math.min(size.width/(count>5?11.8:9.6),size.height/(count>5?7.4:5.5));
+  useEffect(()=>{
+    const controls=c.current;
+    if(!controls) return;
+    const app=useApp.getState();
+    const focused=command==='focus'||mode==='isolated';
+    const index=app.sim.nodes.findIndex(n=>n.id===selection);
+    const at= selection==='PM'?pmAt:selection.startsWith('HUB')?extraHub(Number(selection.slice(4))-1):
+      count>5?clusterPosition(Math.max(0,index),count):positions(Math.max(0,index),count);
+    const center=new Vector3(focused?at[0]:0,focused?.84:mode==='exploded'?1.24:.72,focused?at[2]:.40);
+    const presentation=mode==='exploded'?1.2:1;
+    const d=focused?3.85:(span*(size.width<520?1.25:1))*presentation;
+    const offsets:Record<string,Point>={iso:[d*.47,d*.43,d*.74],front:[0,d*.14,d],rear:[0,d*.14,-d],
+      top:[0,d,.025],side:[d,d*.18,0],focus:[d*.60,d*.40,d*.78],fit:[d*.45,d*.47,d*.78]};
+    const vector=offsets[command]??offsets.iso;
+    const camera=controls.object;
+    controls.target.copy(center);
+    camera.position.set(center.x+vector[0],center.y+vector[1],center.z+vector[2]);
+    camera.zoom=ortho?(focused?zoom*1.8:zoom/presentation):1;
+    camera.updateProjectionMatrix();controls.update();
+  },[command,revision,mode,ortho,count,selection,size.width,span,zoom]);
+  return <>
+    {ortho?<OrthographicCamera makeDefault position={[5,5,9]} near={.05} far={130} zoom={zoom}/>:<PerspectiveCamera makeDefault position={[5,5,9]} fov={40} near={.1} far={130}/>}
+    <OrbitControls ref={c} autoRotate={rotate&&!reduced} autoRotateSpeed={.63} enableDamping={!reduced}
+      minDistance={2.3} maxDistance={39} minZoom={25} maxZoom={320} maxPolarAngle={Math.PI*.495}/>
+  </>;
+}
+function Cluster({sim}: {sim:Simulation}) {
+  const ref=useRef<InstancedMesh>(null);
+  const temp=useMemo(()=>new Object3D(),[]);
+  const selected=useApp(s=>s.selectedNode);
+  useEffect(()=>{
+    if(!ref.current)return;
+    sim.nodes.forEach((n,i)=>{
+      const at=clusterPosition(i,sim.nodes.length);
+      temp.position.set(at[0],n.id===selected?-.5:.29,at[2]);temp.updateMatrix();
+      ref.current?.setMatrixAt(i,temp.matrix);
+      const status=!n.active?'#92a3a2':n.blank?'#d0b87f':sim.alerts.some(a=>!a.recovered&&a.nodeId===n.id&&a.severity==='critical')?'#c97b66':'#609b87';
+      ref.current?.setColorAt(i,new Color(status));
+    });
+    ref.current.instanceMatrix.needsUpdate=true;
+    if(ref.current.instanceColor) ref.current.instanceColor.needsUpdate=true;
+    ref.current.computeBoundingSphere();
+  },[sim.nodes,sim.alerts,selected,temp]);
+  return <instancedMesh ref={ref} args={[undefined,undefined,sim.nodes.length]} onClick={e=>{
+    e.stopPropagation();
+    if(e.instanceId!==undefined) useApp.getState().focus(sim.nodes[e.instanceId].id,'overview');
+  }}><cylinderGeometry args={[.20,.235,.56,14]}/><meshStandardMaterial color="#ffffff" roughness={.52}/></instancedMesh>;
+}
+function System({sim,hover}:{sim:Simulation;hover:(name:string,owner:string,part:string)=>void}) {
+  const grid=useApp(s=>s.layer.grid);
+  const mode=useApp(s=>s.mode);
+  const quality=useApp(s=>s.quality);
+  const shadows=useApp(s=>s.shadows)&&quality!=='low';
+  const selected=useApp(s=>s.selectedNode);
+  const showSupport=useApp(s=>s.layer.support);
+  const total=sim.nodes.length;
+  const positionsList=useMemo(()=>Array.from({length:total},(_,i)=>positions(i,total)),[total]);
+  const big=sim.nodes.length>5;
+  const si=Math.max(0,sim.nodes.findIndex(n=>n.id===selected));
+  const detailed=big?[sim.nodes[si]]:sim.nodes;
+  const only=mode==='isolated';
+  return <>
+    <color attach="background" args={['#eaf0f1']}/>
+    <hemisphereLight args={['#f4ffff','#8da4a4',2.32]}/>
+    <directionalLight position={[-4,9,5]} intensity={2.15} castShadow={shadows}
+      shadow-mapSize-width={quality==='high'?2048:1024} shadow-mapSize-height={quality==='high'?2048:1024}
+      shadow-camera-left={-10} shadow-camera-right={10} shadow-camera-top={9} shadow-camera-bottom={-9} shadow-normalBias={.035}/>
+    <directionalLight position={[6,3,-5]} intensity={.50} color="#dafff2"/>
+    <mesh rotation={[-Math.PI/2,0,0]} position={[0,-.087,0]} receiveShadow><planeGeometry args={[220,220]}/><meshStandardMaterial color="#e2eaeb" roughness={1}/></mesh>
+    {grid&&<Grid position={[0,-.077,0]} cellSize={.45} cellThickness={.68} cellColor="#9cafb6" sectionSize={2.25} sectionThickness={1} sectionColor="#8dabad" fadeDistance={26} fadeStrength={1.7} infiniteGrid/>}
+    {showSupport&&!only&&<Plate width={big?Math.min(12,Math.ceil(Math.sqrt(sim.nodes.length*1.7))*.79):Math.max(5.8,sim.nodes.length*2.09+.9)}
+      depth={big?Math.ceil(Math.sqrt(sim.nodes.length)*.8)*.85+1:4.48} height={.095} p={[0,-.036,big?-.2:.24]} color="#bcc9ce"/>}
+    {big&&!only&&<Cluster sim={sim}/>}
+    {detailed.map(n=>{
+      if(only&&selected!==n.id) return null;
+      const i=sim.nodes.indexOf(n);
+      const at=big?clusterPosition(i,sim.nodes.length):positionsList[i];
+      return <BioNode key={n.id} node={n} at={at} s={sim} hover={hover}/>;
+    })}
+    {!big&&!only&&mode!=='exploded'&&sim.nodes.map((n,i)=><Branch key={n.id} n={n} s={sim} at={positionsList[i]} hub={extraHub(n.hub)} hover={hover}/>)}
+    {(big?sim.hubs.slice(0,1):sim.hubs.slice(0,5)).map((_,i)=>!only||selected===('HUB-'+String(i+1).padStart(2,'0'))?
+      <Hub key={i} s={sim} hover={hover} index={i} at={extraHub(i)}/>:null)}
+    {(!only||selected==='PM')&&(!big||sim.pmEnabled)&&<DryFilter s={sim} hover={hover}/>}
+    {mode==='electronics'&&<gridHelper position={[0,-.04,.2]} args={[10,20,'#6f9c96','#9eaaa8']}/>}
+    <CameraRig count={sim.nodes.length}/>
+  </>;
+}
+function Diagram({sim}: {sim:Simulation}) {
+  const l=useLabels();
+  const focus=useApp(s=>s.focus);
+  const layer=useApp(s=>s.layer);
+  const mode=useApp(s=>s.mode);
+  const explosion=useApp(s=>s.explosion);
+  return <div className={'diagram '+(mode==='xray'?'diagram-xray':'')} data-testid="diagram">
+    <div className="diagram-title"><BoxIcon size={16}/>{l('fallback')}</div>
+    <div className="diagram-grid" style={{gap:10+explosion*10}}>
+      {layer.containers&&sim.nodes.slice(0,sim.nodes.length>10?100:8).map(n=><button key={n.id} className={'diagram-node '+(n.blank?'control':'')}
+        aria-label={n.id} onClick={()=>focus(n.id,'overview')} style={{transform:'translateY('+(-explosion*((Number(n.id.slice(3))%3)*8))+'px)'}}>
+        <span><Waves size={20}/></span><b>{n.id}</b><small>{n.blank?l('blank'):flowFor(sim,n).toFixed(2)+' L/min'}</small>
+        {layer.sampling&&<small>{samplingOpen(sim,n)?l('sampleOpen'):l('sampleClosed')}</small>}
+      </button>)}
+    </div>
+    {layer.hub&&<button className="diagram-hub" onClick={()=>focus('HUB-01','hub')}><Radio size={18}/> HUB-01 · {sim.hubs[0].phase}</button>}
+  </div>;
+}
+
+export function Viewport() {
+  const sim=useApp(s=>s.sim);
+  const mode=useApp(s=>s.mode);
+  const lang=useApp(s=>s.lang);
+  const quality=useApp(s=>s.quality);
+  const shadows=useApp(s=>s.shadows);
+  const frame=useApp(s=>s.frame);
+  const go=useApp(s=>s.go);
+  const l=useLabels();
+  const [gl]=useState(canGL);
+  const [hover,setHover]=useState({name:'',owner:'',part:''});
+  const move=useCallback((name:string,owner:string,part:string)=>setHover({name,owner,part}),[]);
+  const node=sim.nodes.find(n=>n.id===hover.owner);
+  const detail=parts[hover.part];
+  const q=quality==='low'?1:quality==='high'?1.75:1.35;
+  return <div className="viewport" aria-label={l('scene')} tabIndex={0} onKeyDown={event=>{
+    if(event.target!==event.currentTarget) return;
+    if(event.key==='0'){frame('fit');event.preventDefault();}
+    if(event.key==='1'){frame('front');event.preventDefault();}
+    if(event.key==='2'){frame('top');event.preventDefault();}
+    if(event.key==='3'){frame('side');event.preventDefault();}
+  }}>
+    <div className="scene-render">
+      {gl?<SceneBoundary fallback={<Diagram sim={sim}/>}>
+        <Canvas aria-label={l('scene')} shadows={shadows} dpr={[1,q]} gl={{antialias:quality!=='low',alpha:false,powerPreference:'high-performance'}} data-testid="webgl">
+          <Suspense fallback={null}><System sim={sim} hover={move}/></Suspense>
+        </Canvas>
+      </SceneBoundary>:<Diagram sim={sim}/>}
+    </div>
+    <div className="viewport-title">
+      <div className="scene-kicker"><span className="status-dot" />{l('liveModel')}</div>
+      <h2>{l('assemblyTitle')}</h2>
+      <p>{sim.nodes.length} Bio-Node{sim.nodes.length===1?'':'s'} <span> / </span> {sim.hubs.length} Measurement Hub{sim.hubs.length===1?'':'s'}</p>
+    </div>
+    <div className="view-indicator"><BoxIcon size={14}/>{l(mode)}</div>
+    <div className="view-presets">
+      <button title={l('fit')} aria-label={l('fit')} onClick={()=>frame('fit')}><LocateFixed size={17}/></button>
+      <button title={l('iso')} aria-label={l('iso')} onClick={()=>frame('iso')}><BoxIcon size={17}/></button>
+      <button title={l('xray')} aria-label={l('xray')} aria-pressed={mode==='xray'} onClick={()=>go(mode==='xray'?'assembled':'xray')}><SlidersHorizontal size={16}/></button>
+    </div>
+    <div className="scene-hud">
+      <div><span className="legend-line intake"/>{l('legendAir')}</div>
+      <div><span className="legend-line gas"/>{l('legendGas')}</div>
+      <div><span className="legend-line liquid"/>{l('legendLiquid')}</div>
+    </div>
+    <div className="hud-values">
+      <span>CO₂ <b>{Math.round(ambientCO2(sim))}</b> ppm</span>
+      <span>PM₂.₅ <b>{ambientPM(sim).toFixed(0)}</b> µg/m³</span>
+      <span><b>{power(sim).toFixed(1)}</b> W</span>
+    </div>
+    {hover.name&&detail&&<div className="hover-detail"><b>{hover.name}</b><small>{hover.owner} {node?'· '+(node.blank?l('blank'):density(node).toFixed(2)+' g/L'):''}</small><p>{localized(lang,detail.description)}</p></div>}
+  </div>;
+}

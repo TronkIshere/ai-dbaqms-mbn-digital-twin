@@ -54,8 +54,9 @@ export function lightFor(s:Simulation,n:Node) {
 export const primaryExhaust = () => true;
 export function valveAt(s:Simulation,n:Node) {
   const h=s.hubs[n.hub];
-  if (n.id==='BN-001' && hasFault(s,'valve',n.id) && h.selected===n.id) return 'STUCK';
-  if (hasFault(s,'hub',String(n.hub)) || hasFault(s,'shared',String(n.hub)) || !h || h.selected!==n.id) return 'CLOSED';
+  if (!h || h.selected!==n.id) return 'CLOSED';
+  if (n.id==='BN-001' && hasFault(s,'valve',n.id)) return 'STUCK';
+  if (hasFault(s,'hub',String(n.hub)) || (n.hub===0&&hasFault(s,'shared',String(n.hub)))) return 'CLOSED';
   if (h.phase==='SWITCH_VALVE') return 'OPENING';
   if (['PURGE','STABILIZE','SAMPLE'].includes(h.phase)) return 'OPEN';
   if (h.phase==='VALIDATE') return 'CLOSING';
@@ -186,7 +187,8 @@ function gasRead(s:Simulation,n:Node,index:number):Gas {
   const resolution=selected(s.parts,'co2').resolution??1;
   const quantize = (value:number) => Math.round(value/resolution)*resolution;
   const observedIn=quantize(idealIn+7+noise*gaussian(s));
-  const observedOut=quantize(idealOut+(prior-idealOut)*carry-6+noise*gaussian(s)+offset);
+  const liveOut=quantize(idealOut+(prior-idealOut)*carry-6+noise*gaussian(s)+offset);
+  const observedOut=hasFault(s,'stuck')&&h.previous?h.previous.observedOut:liveOut;
   const correctedIn=observedIn-7, correctedOut=observedOut+6;
   const delta=correctedIn-correctedOut;
   const tolerance=co2Tolerance(s,idealIn);
@@ -202,7 +204,7 @@ function gasRead(s:Simulation,n:Node,index:number):Gas {
   if(p.stabilize<(selected(s.parts,'co2').response??60)*.8) flags.push('UNSTABLE');
   if(idealIn<400||idealIn>(s.parts.co2==='scd40'?2000:5000)||idealOut<400) flags.push('OUT_OF_RANGE');
   if(flow<=0||flowSample<=0) flags.push('FLOW_LOST');
-  if(offset>0) flags.push('CALIBRATION_DRIFT');
+  if(offset>0||hasFault(s,'stuck')) flags.push('CALIBRATION_DRIFT');
   const report=flags.every(f=>f==='O2_UNRESOLVED');
   return { nodeId:n.id,hubId:'HUB-'+String(index+1).padStart(2,'0'),time:s.clock,
     id:'MS-'+(index+1)+'-'+s.clock,batch:n.batch,idealIn,idealOut,observedIn,observedOut,correctedIn,correctedOut,
@@ -271,7 +273,7 @@ function tickHub(s:Simulation,h:Hub,index:number) {
       enter(s,h,!h.manual&&candidates.length?'SELECT_NODE':'IDLE');break;
   }
 }
-function useRoom(s:Simulation,dtHours:number) {
+function updateRoom(s:Simulation,dtHours:number) {
   const p=s.settings;
   const mass=s.nodes.reduce((sum,n)=>sum+gasMass(flowFor(s,n),signal(s,n),p.temp,p.pressure),0);
   const gramsPerPpm=gasMass(p.roomVolume*1000/60,1,p.temp,p.pressure);
@@ -328,13 +330,15 @@ export function initialize(scenario:Scenario,parts:Selection={...installed}):Sim
 export function advance(state:Simulation,seconds:number):Simulation {
   const steps=Math.floor(clamp(Number.isFinite(seconds)?seconds:0,0,7*DAY)/tickSeconds);
   if(!steps) return state;
-  const s=structuredClone(state);
+  const s=structuredClone({...state,history:[],events:[]}) as Simulation;
+  s.history=[...state.history];
+  s.events=[...state.events];
   for(let i=0;i<steps;i++) {
     s.clock+=tickSeconds;
     s.hubs.forEach((h,j)=>tickHub(s,h,j));
     if(s.clock%300===0) {
       grow(s,300/DAY);
-      if(s.room) useRoom(s,300/3600);
+      if(s.room) updateRoom(s,300/3600);
       if(s.pmEnabled) {
         s.filterAge+=300/DAY;
         s.filterLoad=clamp(s.filterLoad+particleFilter(s).cadr*ambientPM(s)*300/2e8,0,100);
@@ -343,7 +347,6 @@ export function advance(state:Simulation,seconds:number):Simulation {
     if(s.clock%60===0) evaluate(s);
     if(s.clock%900===0) snapshot(s);
   }
-  if (steps<12) evaluate(s);
   return s;
 }
 export function parameter(state:Simulation,key:Parameter,value:number) {

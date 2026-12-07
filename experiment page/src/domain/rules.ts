@@ -43,6 +43,7 @@ export const ruleInfo:Record<string,readonly [string,string,string,string]>={
 export function checks(s:Simulation):Check[] {
   const results:Check[]=[];
   const p=s.settings;
+  const hubCounts=s.hubs.map((_,i)=>s.nodes.reduce((total,n)=>total+Number(n.hub===i),0));
   const add=(rule:string,nodeId:string,value:number|string,trip:boolean,clear=!trip,severity:Severity='warning',group:Check['group']='biology',delay=0,evidence?:string[])=>{
     results.push({rule,nodeId,value:typeof value==='number'?String(Number(value.toFixed(2))):value,trip,clear,severity,group,delay,evidence});
   };
@@ -83,7 +84,7 @@ export function checks(s:Simulation):Check[] {
       add('HUB-03',id,p.stabilize,flag('UNSTABLE'),!flag('UNSTABLE'),'warning','measurement',0,[m.id]);
       add('HUB-06',id,m.delta,flag('CARRYOVER'),!flag('CARRYOVER'),'warning','measurement',0,[m.id]);
     }
-    add('DQ-05',id,m?s.clock-m.time:s.clock,n.active&&(m?s.clock-m.time:s.clock)>Math.max(1200,270*s.nodes.filter(x=>x.hub===n.hub).length),m!==undefined&&s.clock-m.time<720,'warning','measurement');
+    add('DQ-05',id,m?s.clock-m.time:s.clock,n.active&&(m?s.clock-m.time:s.clock)>Math.max(1200,270*hubCounts[n.hub]),m!==undefined&&s.clock-m.time<720,'warning','measurement');
   }
   for(let i=0;i<s.hubs.length;i++) {
     const id='HUB-'+String(i+1).padStart(2,'0');
