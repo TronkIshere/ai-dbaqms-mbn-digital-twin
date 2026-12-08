@@ -36,14 +36,18 @@ function CameraRig({count}: {count:number}) {
   const command=useApp(s=>s.camera);
   const revision=useApp(s=>s.cameraRevision);
   const mode=useApp(s=>s.mode);
-  const selection=useApp(s=>s.selectedNode);
-  const {size}=useThree();
-  const span=count>5?15:count>3?13.8:12;
-  const zoom=Math.min(size.width/(count>5?11.8:9.6),size.height/(count>5?7.4:5.5));
+  const isolatedSelection=useApp(s=>s.mode==='isolated'?s.selectedNode:null);
+  const camera=useThree(s=>s.camera);
+  const getScene=useThree(s=>s.get);
   useEffect(()=>{
     const controls=c.current;
-    if(!controls) return;
+    if(!controls||controls.object!==camera) return;
     const app=useApp.getState();
+    // Selection can reopen the inspector. Frame with the latest values only on camera changes.
+    const selection=isolatedSelection??app.selectedNode;
+    const {size}=getScene();
+    const span=count>5?15:count>3?13.8:12;
+    const zoom=Math.min(size.width/(count>5?11.8:9.6),size.height/(count>5?7.4:5.5));
     const focused=command==='focus'||mode==='isolated';
     const index=app.sim.nodes.findIndex(n=>n.id===selection);
     const at= selection==='PM'?pmAt:selection.startsWith('HUB')?extraHub(Number(selection.slice(4))-1):
@@ -54,14 +58,13 @@ function CameraRig({count}: {count:number}) {
     const offsets:Record<string,Point>={iso:[d*.47,d*.43,d*.74],front:[0,d*.14,d],rear:[0,d*.14,-d],
       top:[0,d,.025],side:[d,d*.18,0],focus:[d*.60,d*.40,d*.78],fit:[d*.45,d*.47,d*.78]};
     const vector=offsets[command]??offsets.iso;
-    const camera=controls.object;
     controls.target.copy(center);
     camera.position.set(center.x+vector[0],center.y+vector[1],center.z+vector[2]);
-    camera.zoom=ortho?(focused?zoom*1.8:zoom/presentation):1;
+    camera.zoom='isOrthographicCamera' in camera?(focused?zoom*1.8:zoom/presentation):1;
     camera.updateProjectionMatrix();controls.update();
-  },[command,revision,mode,ortho,count,selection,size.width,span,zoom]);
+  },[camera,command,revision,mode,count,isolatedSelection,getScene]);
   return <>
-    {ortho?<OrthographicCamera makeDefault position={[5,5,9]} near={.05} far={130} zoom={zoom}/>:<PerspectiveCamera makeDefault position={[5,5,9]} fov={40} near={.1} far={130}/>}
+    {ortho?<OrthographicCamera makeDefault position={[5,5,9]} near={.05} far={130}/>:<PerspectiveCamera makeDefault position={[5,5,9]} fov={40} near={.1} far={130}/>}
     <OrbitControls ref={c} autoRotate={rotate&&!reduced} autoRotateSpeed={.63} enableDamping={!reduced}
       minDistance={2.3} maxDistance={39} minZoom={25} maxZoom={320} maxPolarAngle={Math.PI*.495}/>
   </>;

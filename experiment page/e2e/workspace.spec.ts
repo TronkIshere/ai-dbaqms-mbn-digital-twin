@@ -7,6 +7,66 @@ async function pause(page:Page) {
   const button=page.getByRole('button',{name:'Tạm dừng',exact:true}).first();
   if(await button.isVisible()) await button.click();
 }
+
+// The 3D labels are projected by the camera. Measure them relative to the
+// canvas center so opening the inspector can resize the canvas.
+async function cameraAnchors(page:Page) {
+  return page.locator('.viewport').evaluate(async viewport=>{
+    await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+    const canvas=viewport.querySelector('canvas')!.getBoundingClientRect();
+    return Array.from(viewport.querySelectorAll('.scene-hub-label, .scene-pm-label'),label=>{
+      const bounds=label.getBoundingClientRect();
+      return [bounds.x+bounds.width/2-canvas.x-canvas.width/2,bounds.y+bounds.height/2-canvas.y-canvas.height/2];
+    }).flat();
+  });
+}
+
+for(const ortho of [false,true]) {
+  test(`keeps the ${ortho?'orthographic':'perspective'} camera when selecting a component`,async({page})=>{
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.goto('./',{waitUntil:'networkidle'});
+    await pause(page);
+    const canvas=page.locator('canvas');
+    await expect(page.locator('.scene-hub-label')).toBeVisible();
+    if(ortho) {
+      await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+      await page.getByRole('checkbox',{name:'Chiếu trực giao',exact:true}).check();
+      await page.keyboard.press('Escape');
+      const width=(await canvas.boundingBox())!.width;
+      await page.getByRole('button',{name:'Thu gọn bảng phải'}).click();
+      await expect.poll(async ()=>(await canvas.boundingBox())!.width).toBeGreaterThan(width);
+    }
+    const box=(await canvas.boundingBox())!;
+    const initial=await cameraAnchors(page);
+    expect(initial).toHaveLength(4);
+    const distance=async (from:number[])=>{
+      const current=await cameraAnchors(page);
+      return Math.hypot(...current.map((value,i)=>value-from[i]));
+    };
+    await page.mouse.move(box.x+box.width*.24,box.y+box.height*.65);
+    await page.mouse.down();
+    await page.mouse.move(box.x+box.width*.37,box.y+box.height*.59,{steps:8});
+    await page.mouse.up();
+    await expect.poll(()=>distance(initial)).toBeGreaterThan(30);
+    const rotated=await cameraAnchors(page);
+    for(let step=0;step<3;step++) await page.mouse.wheel(0,-150);
+    await expect.poll(()=>distance(rotated)).toBeGreaterThan(15);
+    const adjusted=await cameraAnchors(page);
+
+    await page.getByLabel('Mở rộng HUB-01').click();
+    await page.locator('.tree-parts').getByRole('button',{name:'CO₂ đầu vào',exact:true}).click();
+    await expect(page.locator('#inspector-sidebar .side-title')).toContainText('CO₂ đầu vào');
+    if(ortho) await expect.poll(async ()=>(await canvas.boundingBox())!.width).toBeLessThan(box.width);
+    await expect.poll(()=>distance(adjusted)).toBeLessThan(6);
+
+    await page.getByRole('button',{name:'Đến bộ phận',exact:true}).click();
+    await expect.poll(()=>distance(adjusted)).toBeGreaterThan(30);
+    const focused=await cameraAnchors(page);
+    await page.getByRole('button',{name:'Vừa toàn hệ thống',exact:true}).click();
+    await expect.poll(()=>distance(focused)).toBeGreaterThan(30);
+  });
+}
+
 test('static subpath, WebGL assembly, views and live interfaces', async ({page})=>{
   const errors:string[]=[];
   const failed:string[]=[];
