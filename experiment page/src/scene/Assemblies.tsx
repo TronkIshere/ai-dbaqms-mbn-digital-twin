@@ -33,6 +33,7 @@ export function BioNode({node,s,at,hover}:{node:Node;s:Simulation;at:Point;hover
   const maintenance=useApp(a=>a.layer.maintenance);
   const water=useApp(a=>a.layer.water||a.mode==='biology');
   const selectedNode=useApp(a=>a.selectedNode===node.id);
+  const inspectingHeadspace=useApp(a=>a.selectedNode===node.id&&a.component==='headspace');
   const alert=s.alerts.some(a=>a.nodeId===node.id&&!a.recovered&&a.severity!=='info');
   const section=mode==='section';
   const xray=mode==='xray'||mode==='electronics'||mode==='gas';
@@ -40,6 +41,7 @@ export function BioNode({node,s,at,hover}:{node:Node;s:Simulation;at:Point;hover
   const radius=s.parts.vessel==='vessel-10'?.64:.53;
   const h=s.parts.vessel==='vessel-10'?1.58:1.45;
   const height=Math.max(.08,Math.min(h-.16,node.volume/(s.parts.vessel==='vessel-10'?8:5.5)*h));
+  const emptyHeight=h-height;
   const flow=flowFor(s,node);
   const densityValue=density(node);
   const light=lightFor(s,node);
@@ -62,7 +64,8 @@ export function BioNode({node,s,at,hover}:{node:Node;s:Simulation;at:Point;hover
     <Part id="vessel" {...item} offset={[0,.42,0]}>
       <Cylinder r={radius+.025} height={.10} p={[0,.25,0]} color="#9aacab"/>
       <Cylinder r={radius+.041} height={.041} p={[0,.302,0]} color="#507271"/>
-      <Cylinder r={radius} height={h} p={[0,.28+h/2,0]} color={xray?'#afe4de':'#deede5'} opacity={transparent?.12:.27} open theta={t}/>
+      <Cylinder r={radius} height={h} p={[0,.28+h/2,0]} color={xray?'#afe4de':'#deede5'} opacity={transparent?.12:.27} open theta={t} pickable={false}/>
+      <Cylinder r={radius} height={emptyHeight} p={[0,.28+h-emptyHeight/2,0]} opacity={0} open theta={t}/>
       <Cylinder r={radius+.019} height={.055} p={[0,.30+h,0]} color="#cddbd5" opacity={.93}/>
       <Box p={[-radius*.85,.32+h*.48,.32]} size={[.043,h*.75,.018]} color="#f6fffa" opacity={.62}/>
       {Array.from({length:9},(_,k)=><Box key={k} p={[radius*.5,.42+k*.12,radius*.87]} size={[k%3===0?.083:.045,.009,.012]} color="#dfede6" opacity={.8}/>)}
@@ -84,7 +87,7 @@ export function BioNode({node,s,at,hover}:{node:Node;s:Simulation;at:Point;hover
       <Cylinder r={.041} height={.09} color={colors.metal} p={[.23,.09,0]}/>
       <Cylinder r={.041} height={.062} color={colors.orange} p={[-.17,.087,-.18]}/>
     </Part>
-    {(xray||section)&&<Part id="headspace" {...item} p={[0,.34+(h+height)/2,0]}>
+    {(xray||section||inspectingHeadspace)&&<Part id="headspace" {...item} p={[0,.34+(h+height)/2,0]}>
       <Cylinder r={radius-.10} height={Math.max(.04,h-height-.07)} opacity={.09} color="#dbf3f7" theta={t}/>
     </Part>}
     <Part id="pump" {...item} p={[-.77,.30,.40]} offset={[-.89,.06,.43]}>
@@ -154,15 +157,16 @@ export function BioNode({node,s,at,hover}:{node:Node;s:Simulation;at:Point;hover
 }
 
 export function Hub({s,hover,at=hubAt,index=0}:{s:Simulation;hover:Hover;at?:Point;index?:number}) {
-  const layer=useApp(a=>a.layer.hub);
+  const id='HUB-'+String(index+1).padStart(2,'0');
+  const layer=useApp(a=>a.layer.hub||(a.selectedNode===id&&a.component!=='hub'&&a.component!=='overview'));
   const labels=useApp(a=>a.layer.labels);
   const mode=useApp(a=>a.mode);
   const lang=useApp(a=>a.lang);
   const h=s.hubs[index];
   const valveOpen=h&&['PURGE','STABILIZE','SAMPLE'].includes(h.phase);
-  const id='HUB-'+String(index+1).padStart(2,'0');
   const item={hover,owner:id};
   const gasLine=useMemo<Point[]>(()=>[[-.83,.35,-.10],[-.4,.35,-.10],[-.12,.40,-.11],[.12,.38,.02],[.40,.36,.15],[.77,.31,.16],[1.08,.30,.08]],[]);
+  const cables=useMemo<Point[]>(()=>[[.78,.37,-.12],[.70,.44,-.29],[.56,.43,-.42],[.19,.40,-.45],[-.24,.33,-.46],[-.56,.34,-.32]],[]);
   if(!layer||!h) return null;
   const opacity=mode==='xray'||mode==='section'||mode==='electronics'?.13:mode==='transparent'?.25:.48;
   return <group position={at}>
@@ -175,11 +179,12 @@ export function Hub({s,hover,at=hubAt,index=0}:{s:Simulation;hover:Hover;at?:Poi
       {[-.87,-.81,-.75].map(x=><Box key={x} p={[x,.25,.765]} size={[.018,.022,.006]} color="#a4e1cd"/>)}
       <Fasteners wide={1.06} deep={.60} y={.28}/>
     </Part>
-    <Part id="hub" {...item} p={[0,.74,0]} offset={[0,.81,0]}>
-      <Plate width={2.23} depth={1.43} height={.026} color="#b2c9c7" p={[0,.035,0]}/>
-      <Box color="#cde3dc" size={[2.16,.023,1.38]} p={[0,.06,0]} opacity={opacity*.70}/>
-      {[-1,1].map(x=><Box key={x} p={[x*1.10,-.22,0]} size={[.025,.48,1.40]} color="#b4d3cd" opacity={opacity}/>)}
-      {[-1,1].map(z=><Box key={z} p={[0,-.22,z*.704]} size={[2.22,.48,.02]} color="#c8ded9" opacity={opacity*.7}/>)}
+    <Part id="hubCover" {...item} p={[0,.74,0]} offset={[0,.81,0]}>
+      {[-1,1].map(x=><Box key={x} p={[x*1.10,.035,0]} size={[.04,.032,1.40]} color="#93aea8"/>)}
+      {[-1,1].map(z=><Box key={z} p={[0,.035,z*.704]} size={[2.22,.032,.04]} color="#93aea8"/>)}
+      <Box color="#cde3dc" size={[2.16,.023,1.38]} p={[0,.04,0]} opacity={opacity*.70} pickable={false}/>
+      {[-1,1].map(x=><Box key={x} p={[x*1.10,-.22,0]} size={[.025,.48,1.40]} color="#b4d3cd" opacity={opacity} pickable={false}/>)}
+      {[-1,1].map(z=><Box key={z} p={[0,-.22,z*.704]} size={[2.22,.48,.02]} color="#c8ded9" opacity={opacity*.7} pickable={false}/>)}
     </Part>
     <Part id="valve" {...item} p={[-.79,.36,-.23]} offset={[-.59,.5,-.40]}>
       {Array.from({length:Math.min(5,s.nodes.filter(n=>n.hub===index).length)},(_,i)=>
@@ -208,6 +213,9 @@ export function Hub({s,hover,at=hubAt,index=0}:{s:Simulation;hover:Hover;at?:Poi
     <Part id="mux" {...item} p={[.23,.39,-.41]} offset={[.15,.78,-.49]}><group scale={.46}><Board color={s.parts.mux==='no-mux'?'#ab7758':'#5a8089'}/></group></Part>
     <Part id="driver" {...item} p={[-.20,.32,-.43]} offset={[-.12,.58,-.61]}><group scale={.41}><Board color="#4a8b88"/></group></Part>
     <Part id="power" {...item} p={[.77,.29,-.12]} offset={[.68,.06,-.49]}><Box size={[.39,.14,.27]} color="#657478"/></Part>
+    <Part id="wiring" {...item} offset={[.25,.24,-.24]}>
+      <Tube points={cables} color="#526d6e" radius={.014}/>
+    </Part>
     <Part id="flow" {...item} p={[.42,.48,.10]} offset={[.3,.62,.62]}><Cylinder r={.04} height={.24} color="#9ecbba" rotation={[0,0,Math.PI/2]}/></Part>
     <Part id="exhaust" {...item} offset={[.18,.2,.10]}>
       <Tube points={gasLine} color={valveOpen?'#ad945c':'#6a8c85'} radius={.02}
@@ -231,8 +239,8 @@ export function DryFilter({s,hover}:{s:Simulation;hover:Hover}) {
     <Part id="pm" {...item} offset={[0,-.18,0]}>
       <Plate width={2.52} depth={1.1} height={.12} p={[0,.07,0]} color="#aab7b6"/>
       <Box size={[2.4,.12,1.03]} color="#617676" p={[0,.19,0]}/>
-      <Box size={[2.39,.033,1.01]} color="#a9bfbd" p={[0,.72,0]} opacity={s.pmEnabled?.45:.27}/>
-      {[-1,1].map(s=><Box key={s} p={[0,.46,s*.5]} size={[2.40,.46,.028]} color="#a4bdb8" opacity={.5}/>)}
+      <Box size={[2.39,.033,1.01]} color="#a9bfbd" p={[0,.72,0]} opacity={s.pmEnabled?.45:.27} pickable={false}/>
+      {[-1,1].map(s=><Box key={s} p={[0,.46,s*.5]} size={[2.40,.46,.028]} color="#a4bdb8" opacity={.5} pickable={false}/>)}
       <Fasteners wide={1.1} deep={.43} y={.247}/>
     </Part>
     <Part id="prefilter" {...item} p={[-.89,.46,0]} offset={[-.55,.31,.10]}>

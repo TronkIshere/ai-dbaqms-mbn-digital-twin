@@ -2,10 +2,11 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Activity, Bell, Box, ChevronDown, CircleHelp, FlaskConical, Layers3, Maximize, Minimize, PanelLeft, PanelRight, Pause, Play, RotateCcw, Settings2, SkipForward, Waypoints, X } from 'lucide-react';
 import { localized } from '../domain/config';
 import { ambientCO2, isLight, tickSeconds } from '../domain/simulation';
+import { parts } from '../scene/parts';
 import { Inspector } from './Inspector';
 import { Sidebar } from './Sidebar';
 import { Telemetry } from './Telemetry';
-import { modes, useApp, type Camera, type Mode, type Quality } from './store';
+import { isPartInspection, modes, useApp, type Camera, type Mode, type Quality } from './store';
 import { clockText, useLabels } from './ui';
 
 const Viewport=lazy(()=>import('../scene/Viewport').then(m=>({default:m.Viewport})));
@@ -181,6 +182,20 @@ function Footer() {
     <span className="footer-source"><CircleHelp size={13}/> {l('research')}</span>
   </footer>;
 }
+function MobilePartActions({open}:{open:()=>void}) {
+  const l=useLabels();
+  const lang=useApp(s=>s.lang);
+  const selected=useApp(s=>s.component);
+  const owner=useApp(s=>s.selectedNode);
+  const clear=useApp(s=>s.clearPart);
+  if(!isPartInspection(selected)||!parts[selected])return null;
+  return <div className="mobile-part-actions">
+    <button onClick={open} aria-label={l('openPartDetails')}>
+      <Box size={15}/><span><small>{owner}</small>{localized(lang,parts[selected].name)}</span><PanelRight size={15}/>
+    </button>
+    <button aria-label={l('returnPart')} onClick={clear}><RotateCcw size={15}/></button>
+  </div>;
+}
 export function App() {
   useSimulationClock();
   const l=useLabels();
@@ -194,8 +209,11 @@ export function App() {
     if(window.matchMedia('(prefers-reduced-motion: reduce)').matches&&localStorage.getItem('at-reduced')===null)useApp.getState().set('reduced',true);
   },[]);
   useEffect(()=>{
-    if(!drawer)return;
-    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')setDrawer(null);};
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key!=='Escape'||event.defaultPrevented||document.querySelector('dialog[open]'))return;
+      if(drawer)setDrawer(null);
+      else useApp.getState().clearPart();
+    };
     window.addEventListener('keydown',escape);
     return ()=>window.removeEventListener('keydown',escape);
   },[drawer]);
@@ -208,6 +226,7 @@ export function App() {
         <section className="stage" aria-label={l('workspace')}>
           <Modebar/>
           <Suspense fallback={<div className="viewport lazy-viewport"><FlaskConical size={23}/>{l('scene')}</div>}><Viewport/></Suspense>
+          <MobilePartActions open={()=>setDrawer('inspector')}/>
         </section>
         <Telemetry/>
       </div>

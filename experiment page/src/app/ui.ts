@@ -8,6 +8,7 @@ const copy = {
   workspace:['Không gian làm việc','Workspace'],navigation:['Kiến trúc hệ thống','System architecture'],components:['Linh kiện','Components'],tree:['Cấu trúc hệ thống','System tree'],
   system:['Hệ thống','System'],layers:['Hiển thị lớp','Visibility layers'],scenario:['Kịch bản','Scenarios'],catalog:['Danh mục phần cứng','Hardware catalog'],
   inspector:['Bảng thông tin','Inspector'],component:['Chi tiết','Component'],controls:['Điều kiện','Conditions'],maintenance:['Bảo trì','Maintenance'],agent:['Tác nhân AI','AI agent'],
+  openPartDetails:['Mở chi tiết bộ phận','Open part details'],returnPart:['Lắp lại bộ phận','Return part'],
   node:['Nút sinh học','Bio-Node'],blank:['Đối chứng','Control'],algae:['Bình nuôi tảo','Culture vessel'],online:['Đang hoạt động','Active'],standby:['Chờ có duy trì sục','Standby with aeration'],offline:['Mất kết nối','Offline'],sharedHub:['Trạm đo dùng chung','Shared Measurement Hub'],dryBranch:['Lọc hạt khô','Dry particle filter'],
   status:['Trạng thái','Status'],overview:['Tổng quan','Overview'],enabled:['Đang bật','Enabled'],optional:['Tùy chọn','Optional'],disabled:['Đang tắt','Disabled'],
   scene:['Mô hình kỹ thuật 3D','3D engineering model'],liveModel:['MÔ HÌNH TRỰC QUAN','LIVE ASSEMBLY'],assemblyTitle:['Mô hình lắp ráp','System assembly'],

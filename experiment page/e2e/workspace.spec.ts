@@ -55,7 +55,7 @@ for(const ortho of [false,true]) {
 
     await page.getByLabel('Mở rộng HUB-01').click();
     await page.locator('.tree-parts').getByRole('button',{name:'CO₂ đầu vào',exact:true}).click();
-    await expect(page.locator('#inspector-sidebar .side-title')).toContainText('CO₂ đầu vào');
+    await expect(page.locator('#inspector-sidebar .part-inspection h3')).toHaveText('CO₂ đầu vào');
     if(ortho) await expect.poll(async ()=>(await canvas.boundingBox())!.width).toBeLessThan(box.width);
     await expect.poll(()=>distance(adjusted)).toBeLessThan(6);
 
@@ -92,8 +92,10 @@ test('static subpath, WebGL assembly, views and live interfaces', async ({page})
   await page.getByRole('button',{name:'Chu kỳ Hub',exact:true}).click();
   await expect(page.getByRole('progressbar')).toBeVisible();
   await capture(page,'05-hub-sampling');
-  await page.getByLabel('Mở rộng HUB-01').click();
-  await page.locator('.tree-parts').getByRole('button',{name:'CO₂ đầu vào',exact:true}).click();
+  const inspector=page.locator('#inspector-sidebar');
+  await inspector.getByLabel('Cụm thiết bị').selectOption('HUB-01');
+  await inspector.getByLabel('Chọn bộ phận').selectOption('co2in');
+  await expect(inspector.locator('.part-inspection h3')).toHaveText('CO₂ đầu vào');
   await page.getByLabel('Thay linh kiện').selectOption('scd40');
   await page.getByRole('button',{name:'Áp dụng cấu hình',exact:true}).click();
   await expect(page.locator('.kv')).toContainText('SCD40');
@@ -125,7 +127,19 @@ test('mobile drawers, 2D fallback and accessible interactions',async({page})=>{
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('diagram').getByRole('button',{name:'BN-001',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Bảng thông tin',exact:true}).click();
-  await expect(page.locator('#inspector-sidebar')).toBeVisible();
+  const inspector=page.locator('#inspector-sidebar');
+  await expect(inspector).toBeVisible();
+  await inspector.getByLabel('Chọn bộ phận').selectOption('mcu');
+  await expect(inspector.locator('.part-inspection h3')).toContainText('ESP32');
   await page.keyboard.press('Escape');
+  const details=page.getByRole('button',{name:'Mở chi tiết bộ phận'});
+  await expect(details).toBeVisible();
+  await details.click();
+  await inspector.getByLabel('Chọn bộ phận').selectOption('liquid');
+  await expect(inspector.locator('.part-inspection h3')).toContainText('Chlorella vulgaris');
+  await inspector.getByRole('button',{name:'Lắp lại bộ phận',exact:true}).click();
+  await expect(inspector.getByLabel('Chọn bộ phận')).toHaveValue('overview');
+  await page.keyboard.press('Escape');
+  await expect(details).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

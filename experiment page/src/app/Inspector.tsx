@@ -1,12 +1,13 @@
-import { useState } from 'react';
-import { Activity, ArrowDownUp, ArrowUpRight, Beaker, CircleGauge, Cpu, Focus, Scan, Sparkles, X } from 'lucide-react';
-import { parts } from '../scene/parts';
+import { useEffect, useRef, useState } from 'react';
+import { Activity, ArrowDownUp, ArrowLeft, ArrowUpRight, Beaker, CircleGauge, Cpu, Focus, Scan, Sparkles, X } from 'lucide-react';
+import { hubParts, nodeParts, parts, pmParts } from '../scene/parts';
 import { choices, compatibility, selected } from '../domain/hardware';
-import { keys, localized, PARAMETERS, type Parameter, type Pair } from '../domain/config';
+import { keys, localized, PARAMETERS, type Lang, type Parameter, type Pair } from '../domain/config';
 import { assessment, parseIntent, type Intent } from '../domain/contracts';
-import { activeAlerts, ambientCO2, biologyScore, density, flowFor, hasFault, maintenance, particleFilter, phaseOf, power, summary, type Action } from '../domain/simulation';
-import { useApp } from './store';
+import { activeAlerts, ambientCO2, biologyScore, density, flowFor, hasFault, lightFor, maintenance, particleFilter, phaseOf, power, primaryExhaust, sampleFlowFor, summary, valveAt, type Action, type Gas, type Hub, type Node, type Simulation } from '../domain/simulation';
+import { assemblyComponent, useApp } from './store';
 import { currency, fixed, useLabels, type Label } from './ui';
+import './part-inspection.css';
 
 const actionLabels:Record<Action,Label>={
   water:'waterAction',medium:'mediumAction',harvest:'harvestAction',replace:'replaceAction',batch:'batchAction',
@@ -41,6 +42,84 @@ function Stat({label,value,unit}:{label:string;value:string;unit:string}){
   return <div className="detail-stat"><span>{label}</span><strong>{value}</strong><small>{unit}</small></div>;
 }
 
+type Readout = [label:string,value:string,unit?:string];
+const hubRoles:Partial<Record<string,Pair>>={
+  mcu:['Điều phối van, pha xả và đo của Hub. Gắn bản ghi với kênh và nút đang được lấy mẫu.',
+       'Coordinates valve, purge, and measurement phases and tags readings with the sampled channel and node.'],
+  exhaust:['Dẫn khí sau buồng đo ra khỏi nhánh lấy mẫu dùng chung.',
+           'Vents gas downstream of the shared measurement chamber.'],
+};
+const filterExhaust:Pair=['Thoát khí sau khi đi qua nhánh lọc hạt khô.',
+                         'Releases air downstream of the dry particulate filter.'];
+
+function partName(id:string,lang:Lang,blank:boolean|undefined) {
+  if(id==='liquid') return localized(lang,blank
+    ?['Môi trường đối chứng','Control medium']
+    :['Dịch nuôi Chlorella vulgaris','Chlorella vulgaris culture']);
+  return localized(lang,(parts[id]??parts.overview).name);
+}
+
+function partReadouts(id:string,sim:Simulation,l:ReturnType<typeof useLabels>,lang:Lang,node?:Node,hub?:Hub,read?:Gas):Readout[] {
+  const value=(label:string,n:number|null|undefined,unit:string,digits=1):Readout=>
+    [label,fixed(n,digits),n===null||n===undefined?undefined:unit];
+  const setting=(id:Parameter):Readout=>value(localized(lang,PARAMETERS[id].label),sim.settings[id],PARAMETERS[id].unit);
+  const sampleNode=node??sim.nodes.find(n=>n.id===hub?.selected);
+  switch(id) {
+    case 'vessel':
+      return node?[value(l('vesselVolume'),node.volume,'L',2),value(l('flowRate'),flowFor(sim,node),'L/min',2)]:[];
+    case 'liquid':
+      if (!node) return [];
+      if (node.blank) return [value(l('vesselVolume'),node.volume,'L',2),value('pH',node.ph,'',2)];
+      return [
+        [localized(lang,['Mẻ nuôi','Culture batch']),node.batch??'—'],
+        [l('phase'),localized(lang,growth[phaseOf(sim,node)])],
+        value(l('bioDensity'),density(node),'g/L',2),
+        value('pH',node.ph,'',2),
+      ];
+    case 'level':
+      return node?[value(l('vesselVolume'),node.volume,'L',2)]:[];
+    case 'intake': case 'pump': case 'diffuser': case 'check': case 'flow':
+      return node?[value(l('flowRate'),flowFor(sim,node),'L/min',2)]:
+        [value(l('latest')+' · '+localized(lang,PARAMETERS.sampleFlow.label),read?.flow,'L/min',2)];
+    case 'temperature':
+      return [setting('waterTemp')];
+    case 'ambient':
+      return [setting('temp'),setting('humidity')];
+    case 'light': case 'led':
+      return node?[value(localized(lang,PARAMETERS.light.label),lightFor(sim,node),'lx',0)]:[];
+    case 'lab':
+      return node?[value('pH',node.ph,'',2)]:[];
+    case 'exhaust':
+      return node?[[l('status'),primaryExhaust()?localized(lang,['Luôn thông','Always open']):l('disabled')]]:[];
+    case 'valve': case 'sampleLine':
+      return [[l('valvePosition'),sampleNode?valveAt(sim,sampleNode):'—']];
+    case 'chamber': case 'trap':
+      return hub?[[l('phase'),hub.phase]]:[];
+    case 'samplePump':
+      return hub?[
+        [l('phase'),hub.phase],
+        value(localized(lang,['Lưu lượng cấu hình','Configured sample flow']),sampleFlowFor(sim),'L/min',2),
+      ]:[];
+    case 'co2in': case 'co2out':
+      return [
+        value(localized(lang,['Số đọc thô của phiên gần nhất','Latest session raw reading']),id==='co2in'?read?.observedIn:read?.observedOut,'ppm',0),
+        [l('measurementQuality'),read?(read.reportedRate===null?'NQ':'VALID'):l('samplePending')],
+      ];
+    case 'o2':
+      return [value(l('latest'),read?.oxygen,'% vol',2),
+        [l('measurementQuality'),read?(read.oxygen===null?'NQ':'VALID'):l('samplePending')]];
+    case 'fan': case 'prefilter': case 'filter': case 'pmSensor': {
+      const data=particleFilter(sim);
+      if (!sim.pmEnabled) return [[l('status'),l('disabled')]];
+      if (id==='pmSensor') return [value('PM₂.₅ IN',data.inletPM25,'µg/m³'),value('PM₂.₅ OUT',data.outletPM25,'µg/m³')];
+      if (id==='filter') return [value('ΔP',data.drop,'Pa'),value(localized(lang,['Tải lõi lọc','Filter loading']),sim.filterLoad,'%')];
+      return id==='fan'?[value(localized(lang,['Lưu lượng lọc','Filtration flow']),data.flow,'m³/h')]:[];
+    }
+    default:
+      return [];
+  }
+}
+
 function ComponentPanel() {
   const sim=useApp(s=>s.sim);
   const owner=useApp(s=>s.selectedNode);
@@ -48,10 +127,17 @@ function ComponentPanel() {
   const lang=useApp(s=>s.lang);
   const go=useApp(s=>s.go);
   const frame=useApp(s=>s.frame);
+  const focus=useApp(s=>s.focus);
+  const clearPart=useApp(s=>s.clearPart);
   const change=useApp(s=>s.hardware);
   const resize=useApp(s=>s.resize);
   const mode=useApp(s=>s.mode);
   const l=useLabels();
+  const scroller=useRef<HTMLDivElement>(null);
+  const picker=useRef<HTMLSelectElement>(null);
+  useEffect(()=>{
+    if (scroller.current) scroller.current.scrollTop=0;
+  },[owner,component]);
   const spec=parts[component]??parts.overview;
   const installed=spec.slot?selected(sim.parts,spec.slot):undefined;
   const [option,setOption]=useState<string|null>(null);
@@ -59,6 +145,16 @@ function ComponentPanel() {
   const hub=owner.startsWith('HUB-')?sim.hubs[Number(owner.slice(4))-1]:undefined;
   const data=owner==='PM'?particleFilter(sim):undefined;
   const read=node?sim.measurements[node.id]:hub?.previous??undefined;
+  const overview=assemblyComponent(owner);
+  const inspectable=node?nodeParts:hub?hubParts:pmParts;
+  const inspecting=inspectable.includes(component);
+  const displayName=partName(component,lang,node?.blank);
+  const role=component==='liquid'
+    ?localized(lang,node?.blank
+      ?['Dịch không cấy tảo để đối chiếu ảnh hưởng của môi trường nuôi lên phép đo khí.','Uninoculated medium controls for the medium’s effect on gas readings.']
+      :['Môi trường nuôi chứa vi tảo Chlorella vulgaris. Tảo có thể sử dụng CO₂ cho quang hợp khi được chiếu sáng.','The culture medium contains the microalga Chlorella vulgaris, which can use CO₂ in photosynthesis under light.'])
+    :localized(lang,(hub?hubRoles[component]:owner==='PM'&&component==='exhaust'?filterExhaust:undefined)??spec.description);
+  const readouts=inspecting?partReadouts(component,sim,l,lang,node,hub,read):[];
   const cause=node?activeAlerts(sim).filter(a=>a.nodeId===node.id):[];
   const score=node?biologyScore(sim,node):null;
   const hardwareFault=cause.some(a=>a.rule.startsWith('HW'));
@@ -66,14 +162,58 @@ function ComponentPanel() {
   const chosen=option&&spec.slot&&choices(spec.slot).some(h=>h.id===option)?option:installed?.id;
   const dry=particleFilter(sim);
   const results=compatibility(sim.parts,sim.settings.flow,sim.settings.sampleFlow,sim.pmEnabled?dry.flow:0,ambientCO2(sim),read?.oxygen?Math.abs(read.oxygen-sim.settings.oxygen):0);
-  return <div className="property-panel">
+  return <div className="property-panel" ref={scroller}>
     <div className="side-title">
-      <p className="eyebrow"><span className="mini-dot"/>{l('inspector')}</p>
       <div className="property-id"><h2>{owner==='PM'?'PM / HEPA':owner}</h2><span className="device-tag">{node?(node.blank?l('blank'):l('algae')):hub?l('sharedHub'):l('optional')}</span></div>
-      <p className="muted">{component==='overview'&&node?node.blank?l('blank')+' · BBM': 'Chlorella vulgaris · '+node.batch:localized(lang,spec.name)}</p>
+      {!inspecting&&node&&<p className="muted">{node.blank?l('blank')+' · BBM': 'Chlorella vulgaris · '+node.batch}</p>}
+      <div className="part-pickers">
+        <label className="part-picker">{localized(lang,['Cụm thiết bị','Assembly'])}
+          <select value={owner} onChange={event=>{
+            const id=event.target.value;
+            focus(id,assemblyComponent(id));
+          }}>
+            {sim.nodes.map(n=><option key={n.id} value={n.id}>{n.id} · {n.blank?l('blank'):l('algae')}</option>)}
+            {sim.hubs.map((_,index)=>{
+              const id='HUB-'+String(index+1).padStart(2,'0');
+              return <option key={id} value={id}>{id} · {l('sharedHub')}</option>;
+            })}
+            <option value="PM">PM / HEPA · {l('dryBranch')}</option>
+          </select>
+        </label>
+        <label className="part-picker">{localized(lang,['Chọn bộ phận','Choose part'])}
+          <select ref={picker} value={inspecting?component:overview} onChange={event=>{
+            const id=event.target.value;
+            if(id===overview) clearPart();
+            else focus(owner,id);
+          }}>
+            <option value={overview}>{l('overview')}</option>
+            {inspectable.map(id=>{
+              const unavailable=id==='adc'&&sim.parts.ph!=='ph-analog';
+              return <option key={id} value={id} disabled={unavailable}>
+                {partName(id,lang,node?.blank)}{unavailable?' · '+localized(lang,['Chưa lắp','Not installed']):''}
+              </option>;
+            })}
+          </select>
+        </label>
+      </div>
     </div>
     <div className="property-content">
-      {node&&<>
+      {inspecting&&<div className="part-inspection" key={owner+'/'+component}>
+        <p className="part-reference"><Scan size={13} aria-hidden="true"/>{component.toUpperCase()}</p>
+        <h3>{displayName}</h3>
+        <p className="part-role">{role}</p>
+        {readouts.length>0&&<div className="part-readouts">
+          <h4><Activity size={13} aria-hidden="true"/>{l('simulated')}</h4>
+          <dl>{readouts.map(([label,value,unit])=><div key={label}>
+            <dt>{label}</dt><dd>{value}{unit&&<small>{unit}</small>}</dd>
+          </div>)}</dl>
+        </div>}
+        <div className="part-inspection-actions">
+          <button className="part-return" type="button" onClick={()=>{clearPart();picker.current?.focus();}}><ArrowLeft size={14} aria-hidden="true"/>{l('returnPart')}</button>
+          <button type="button" className="part-focus" title={l('focus')} aria-label={l('focus')} onClick={()=>frame('focus')}><Focus size={17} aria-hidden="true"/></button>
+        </div>
+      </div>}
+      {!inspecting&&node&&<>
         <div className="status-board">
           <StatusLine label={l('hardwareHealth')} value={offline?l('offline'):hardwareFault?l('alerts'):node.active?l('online'):l('standby')} tone={offline||hardwareFault?'fault':''}/>
           <StatusLine label={l('nodeHealth')} value={score!==null&&score<60?l('alerts'):localized(lang,growth[phaseOf(sim,node)])} tone={score!==null&&score<60?'fault':node.blank?'neutral':''}/>
@@ -87,18 +227,18 @@ function ComponentPanel() {
           <Stat label="pH" value={fixed(node.ph,2)} unit="pH"/>
         </div>
       </>}
-      {hub&&<div className="status-board"><StatusLine label={l('phase')} value={hub.phase} /><StatusLine label={l('selectNode')} value={hub.selected??'—'}/><StatusLine label={l('quality')} value={read?read.reportedRate===null?'NQ':'VALID':'—'}/></div>}
-      {data&&<div className="detail-stats">
+      {!inspecting&&hub&&<div className="status-board"><StatusLine label={l('phase')} value={hub.phase} /><StatusLine label={l('selectNode')} value={hub.selected??'—'}/><StatusLine label={l('quality')} value={read?read.reportedRate===null?'NQ':'VALID':'—'}/></div>}
+      {!inspecting&&data&&<div className="detail-stats">
         <Stat label="PM₂.₅ IN" value={fixed(data.inletPM25)} unit="µg/m³"/><Stat label="PM₂.₅ OUT" value={fixed(data.outletPM25)} unit="µg/m³"/>
         <Stat label="CADR" value={fixed(data.cadr)} unit="m³/h"/><Stat label="ΔP" value={fixed(data.drop)} unit="Pa"/>
       </div>}
-      <div className="button-row inspector-actions">
+      {!inspecting&&<div className="button-row inspector-actions">
         <button className="small-btn" onClick={()=>frame('focus')}><Focus size={15}/>{l('focus')}</button>
         <button className="small-btn" aria-pressed={mode==='isolated'} onClick={()=>go(mode==='isolated'?'assembled':'isolated')}><Scan size={15}/>{l('isolated')}</button>
-      </div>
-      <section className="property-section">
-        <h3>{localized(lang,spec.name)}</h3>
-        <p>{localized(lang,spec.description)}</p>
+      </div>}
+      <section className={'property-section'+(inspecting?' part-specification':'')}>
+        <h3>{inspecting?localized(lang,['Cấu hình tham chiếu','Reference specification']):displayName}</h3>
+        {!inspecting&&<p>{role}</p>}
         <dl className="kv">
           <dt>{l('identifier')}</dt><dd>{owner}/{component.toUpperCase()}</dd>
           <dt>{l('reference')}</dt><dd>{spec.source}</dd>
@@ -106,9 +246,11 @@ function ComponentPanel() {
           {installed&&<>
             <dt>{l('manufacturer')}</dt><dd>{installed.maker}</dd>
             <dt>{l('name')}</dt><dd>{installed.name}</dd>
-            <dt>{l('voltage')}</dt><dd>{installed.voltage??l('unknown')}</dd>
-            <dt>{l('protocol')}</dt><dd>{installed.bus??l('unknown')}</dd>
-            <dt>{l('range')}</dt><dd>{[installed.range,installed.size].filter(Boolean).join(' · ')||l('unknown')}</dd>
+            {installed.voltage&&<><dt>{l('voltage')}</dt><dd>{installed.voltage}</dd></>}
+            {installed.bus&&<><dt>{l('protocol')}</dt><dd>{installed.bus}</dd></>}
+            {(installed.range||installed.size)&&<><dt>{l('range')}</dt><dd>{[installed.range,installed.size].filter(Boolean).join(' · ')}</dd></>}
+            {(installed.maxW??installed.watts)!==undefined&&<><dt>{localized(lang,['Công suất danh định','Rated power'])}</dt><dd>{installed.maxW??installed.watts} W</dd></>}
+            {installed.maxFlow!==undefined&&<><dt>{localized(lang,['Lưu lượng tối đa','Maximum flow'])}</dt><dd>{installed.maxFlow} {owner==='PM'?'m³/h':'L/min'}</dd></>}
             <dt>{l('cost')}</dt><dd>{currency(installed.cost)}</dd>
           </>}
         </dl>

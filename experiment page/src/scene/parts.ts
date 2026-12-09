@@ -31,6 +31,7 @@ export const parts:Record<string,Item>={
   wiring:item(['Dây nguồn và tín hiệu','Power and signal wiring'],['Sơ đồ tham chiếu cho 12 V, 5 V, 3,3 V, I²C, 1-Wire và ADC.','Illustrative paths for 12 V, 5 V, 3.3 V, I²C, 1-Wire and ADC.'],'wiring','09.03'),
   hub:item(['Measurement Hub','Measurement Hub'],['Trạm đo dùng chung cho các bình, tuần tự chọn nhánh khí.','Shared instrument that samples branches sequentially.'],'hub','01.03 / Ch. 04'),
   housing:item(['Vỏ Hub','Hub housing'],['Vỏ bảo vệ mạch, bẫy giọt và buồng đo.','Housing for electronics, trap and measurement chamber.'],'support','02.27','enclosure'),
+  hubCover:item(['Nắp trong suốt của Hub','Transparent Hub cover'],['Che các linh kiện lấy mẫu, có thể tháo để tiếp cận khi bảo trì.','Covers the sampling components and can be removed for service.'],'hub','02.27'),
   valve:item(['Van điện từ thường đóng','Normally closed solenoid'],['Chuyển vật lý đường khí, tách biệt với mux I²C.','Switches physical gas flow. The I²C mux is separate.'],'valves','02.03 / 02.12','valve'),
   chamber:item(['Buồng lấy mẫu','Gas sampling chamber'],['Buồng đo sau xả khí cũ và ổn định tín hiệu.','Measurement chamber after purge and stabilization.'],'sampling','04.05–04.07'),
   co2in:item(['CO₂ đầu vào','Inlet CO₂'],['Cảm biến tham chiếu khí cấp; dữ liệu khí thuộc phiên đo Hub.','Inlet reference sits in a Hub measurement session.'],'sensors','02.04 / 04.03','co2'),
@@ -46,5 +47,5 @@ export const parts:Record<string,Item>={
   pmSensor:item(['Cảm biến PM','Particulate sensor'],['Theo dõi nồng độ hạt đầu vào và đầu ra.','Reports upstream and downstream particulate concentration.'],'sensors','02.22','pmSensor'),
 };
 export const nodeParts=['vessel','lid','liquid','headspace','intake','pump','flow','check','diffuser','exhaust','sampleLine','led','ambient','temperature','level','light','lab','mcu','buck','driver','adc','power','wiring','frame'];
-export const hubParts=['housing','valve','trap','chamber','co2in','co2out','o2','flow','samplePump','mcu','mux','driver','power','wiring','exhaust'];
+export const hubParts=['housing','hubCover','valve','trap','chamber','co2in','co2out','o2','flow','samplePump','mcu','mux','driver','power','wiring','exhaust'];
 export const pmParts=['prefilter','pmSensor','filter','fan','exhaust'];

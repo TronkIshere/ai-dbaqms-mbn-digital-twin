@@ -1,0 +1,164 @@
+.inspector .part-pickers {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.inspector .part-picker {
+  display: grid;
+  gap: 5px;
+  color: var(--secondary);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.inspector .part-picker select {
+  width: 100%;
+  min-height: 34px;
+  padding-left: 9px;
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
+.inspector .part-inspection {
+  color: #effafb;
+  background: linear-gradient(155deg, #102f37 0%, #0d202b 64%);
+  border: 1px solid #2f5960;
+  border-top: 2px solid #68c8b7;
+  border-radius: 10px;
+  box-shadow: 0 5px 17px #17343f2b;
+  padding: 14px;
+  margin-bottom: 13px;
+}
+
+.part-reference {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #9ce5d7;
+  font: 600 10px/1.4 var(--font-mono);
+  letter-spacing: .055em;
+  margin: 0 0 6px;
+}
+
+.part-inspection h3 {
+  margin: 0;
+  color: #f2fafc;
+  font-size: 19px;
+  font-weight: 690;
+  line-height: 1.19;
+  text-wrap: pretty;
+}
+
+.part-inspection .part-role {
+  margin: 8px 0 12px;
+  color: #c7dbdf;
+  font-size: 12px;
+  line-height: 1.48;
+}
+
+.part-readouts {
+  margin-bottom: 12px;
+}
+
+.part-readouts h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #a8d9db;
+  font-size: 11px;
+  font-weight: 650;
+  margin: 0 0 5px;
+}
+
+.part-readouts dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(94px, 100%), 1fr));
+  gap: 5px;
+  margin: 0;
+}
+
+.part-readouts dl > div {
+  padding: 7px 8px;
+  min-width: 0;
+  background: #d3fbfc09;
+  border: 1px solid #94c9d032;
+  border-radius: 5px;
+}
+
+.part-readouts dt {
+  color: #b9d5db;
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+.part-readouts dd {
+  margin: 4px 0 0;
+  color: #f3fdfe;
+  font: 600 13px/1.25 var(--font-mono);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.part-readouts dd small {
+  margin-left: 4px;
+  color: #a8d9db;
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.part-inspection-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.part-inspection-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  border-radius: 6px;
+  border: 1px solid #4d7f86;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.part-inspection-actions .part-return {
+  color: #0a3432;
+  background: #9ce5d7;
+  flex: 1;
+}
+
+.part-inspection-actions .part-return:hover {
+  background: #c2f3e9;
+}
+
+.part-inspection-actions .part-focus {
+  color: #c3eee7;
+  background: #163840;
+  min-width: 36px;
+}
+
+.part-inspection-actions .part-focus:hover {
+  background: #23515a;
+}
+
+.part-inspection-actions button:focus-visible {
+  outline-color: #bcf8ec;
+}
+
+.inspector .part-specification {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.part-specification .kv {
+  font-size: 11px;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+}

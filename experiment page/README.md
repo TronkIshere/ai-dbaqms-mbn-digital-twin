@@ -20,7 +20,8 @@ Bản build nằm tại dist/. E2E dùng Chrome cài sẵn. Trên CI, chạy npx
 
 ## Sử dụng
 
-- Chọn một bình hoặc linh kiện trong cây hệ thống hoặc trên mô hình. Dùng tách cụm, X-quang, mặt cắt hoặc các góc máy để xem kết cấu.
+- Bấm bộ phận trong mô hình, chọn trong cây hệ thống hoặc dùng danh sách ở bảng phải. Bộ phận được tách khỏi vị trí lắp để quan sát và bảng phải hiển thị vai trò, cấu hình cùng số đo mô phỏng liên quan. Bấm **Lắp lại bộ phận** hoặc dùng **Esc** khi các bảng nổi đã đóng để trả bộ phận về chỗ cũ.
+- Dùng **Đến bộ phận** nếu muốn đổi góc máy để xem gần hơn. Trên điện thoại, bấm tên bộ phận dưới mô hình để mở bảng chi tiết.
 - Điều chỉnh điều kiện hoặc nạp kịch bản để quan sát sinh khối và cảnh báo. Các thao tác cập nhật theo một đồng hồ. Lượt đo thủ công được xếp hàng cho từng Hub.
 - Các ngăn phía dưới chứa biểu đồ, đo khí, sự kiện, cảnh báo, BOM và API. Tải cấu hình hoặc dữ liệu mô phỏng thành JSON hoặc CSV.
 - Chọn quy mô 1–100 nút để quan sát theo cụm. Nhánh HEPA là nhánh xử lý hạt khô tùy chọn. O₂ cần thiết bị tham chiếu và thẩm định.

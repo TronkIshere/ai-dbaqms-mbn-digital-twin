@@ -17,7 +17,7 @@ function Tree({onClose}:{onClose:()=>void}) {
   const l=useLabels();
   const [open,setOpen]=useState<string[]>([]);
   const [filter,setFilter]=useState('');
-  const groups=[...s.nodes.map(n=>({id:n.id,title:n.blank?l('blank'):l('algae'),components:nodeParts,color:n.blank?'control':!n.active?'idle':'',
+  const groups=[...s.nodes.map(n=>({id:n.id,title:n.blank?l('blank'):l('algae'),components:nodeParts.filter(id=>id!=='adc'||s.parts.ph==='ph-analog'),color:n.blank?'control':!n.active?'idle':'',
     fault:activeAlerts(s).some(a=>a.nodeId===n.id&&a.severity!=='info')})),
     ...s.hubs.map((_,i)=>({id:'HUB-'+String(i+1).padStart(2,'0'),title:l('sharedHub'),components:hubParts,color:'instrument',fault:s.hubs[i].phase==='ERROR'})),
     {id:'PM',title:l('dryBranch'),components:pmParts,color:'pm',fault:false}];
@@ -42,7 +42,7 @@ function Tree({onClose}:{onClose:()=>void}) {
               <span><b>{title}</b><small>{g.title}</small></span><i className={'tree-dot '+(g.fault?'warning':g.color)} />
             </button>
           </div>
-          {show&&<div className="tree-parts">{g.components.map(id=><button key={id} className={selectedNode===g.id&&selectedPart===id?'active':''} onClick={()=>pick(g.id,id)}>
+          {show&&<div className="tree-parts">{g.components.map(id=><button key={id} className={selectedNode===g.id&&selectedPart===id?'active':''} aria-pressed={selectedNode===g.id&&selectedPart===id} onClick={()=>pick(g.id,id)}>
             <Box size={12}/>{localized(lang,parts[id].name)}
           </button>)}</div>}
         </div>;

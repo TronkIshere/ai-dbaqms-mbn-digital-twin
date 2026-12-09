@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
-import { BoxHelper, Color, Curve, CatmullRomCurve3, Group, InstancedMesh, Object3D, TubeGeometry, Vector3, MathUtils } from 'three';
+import { Box3, BoxHelper, BufferAttribute, Color, Curve, CatmullRomCurve3, Group, InstancedMesh, Object3D, TubeGeometry, Vector3, MathUtils } from 'three';
 import { useApp } from '../app/store';
 import { localized } from '../domain/config';
 import { parts } from './parts';
@@ -9,17 +9,18 @@ import { parts } from './parts';
 export type Point=[number,number,number];
 export const colors={cream:'#d9e1df',metal:'#7e8f94',steel:'#516669',dark:'#223539',sage:'#a3bba2',green:'#2aaf8e',aqua:'#26c9a7',mint:'#a9f0db',orange:'#e0a34d',blue:'#367692',gold:'#c39f59'};
 export const v3=(p:Point)=>new Vector3(...p);
-export function Box({p=[0,0,0],size,color=colors.cream,metal=.24,opacity=1,rotation,emissive}:{
-  p?:Point;size:Point;color?:string;metal?:number;opacity?:number;rotation?:Point;emissive?:string;
+const passThrough=()=>undefined;
+export function Box({p=[0,0,0],size,color=colors.cream,metal=.24,opacity=1,rotation,emissive,pickable=true}:{
+  p?:Point;size:Point;color?:string;metal?:number;opacity?:number;rotation?:Point;emissive?:string;pickable?:boolean;
 }) {
-  return <mesh position={p} rotation={rotation} castShadow={opacity>.93} receiveShadow>
+  return <mesh position={p} rotation={rotation} castShadow={opacity>.93} receiveShadow {...(pickable?{}:{raycast:passThrough})}>
     <boxGeometry args={size}/><meshStandardMaterial color={color} metalness={metal} roughness={.56} transparent={opacity<1} opacity={opacity} emissive={emissive} emissiveIntensity={emissive ? .48 : 0}/>
   </mesh>;
 }
-export function Cylinder({p=[0,0,0],r,r2=r,height,color=colors.cream,opacity=1,rotation,open=false,theta=2*Math.PI}:{
-  p?:Point;r:number;r2?:number;height:number;color?:string;opacity?:number;rotation?:Point;open?:boolean;theta?:number;
+export function Cylinder({p=[0,0,0],r,r2=r,height,color=colors.cream,opacity=1,rotation,open=false,theta=2*Math.PI,pickable=true}:{
+  p?:Point;r:number;r2?:number;height:number;color?:string;opacity?:number;rotation?:Point;open?:boolean;theta?:number;pickable?:boolean;
 }) {
-  return <mesh position={p} rotation={rotation} castShadow={opacity>.93} receiveShadow>
+  return <mesh position={p} rotation={rotation} castShadow={opacity>.93} receiveShadow {...(pickable?{}:{raycast:passThrough})}>
     <cylinderGeometry args={[r,r2,height,48,1,open,.44,theta]}/>
     <meshStandardMaterial color={color} metalness={.18} roughness={.45} transparent={opacity<1} opacity={opacity} side={2} depthWrite={opacity>.8}/>
   </mesh>;
@@ -127,16 +128,31 @@ export function Suspension({height,mass,air,blank}:{height:number;mass:number;ai
   </instancedMesh>;
 }
 type Hover=(name:string, owner:string, part:string)=>void;
+// The vessel wall and medium need separate paths to clear adjacent geometry.
+const pullPaths:Partial<Record<string,Point>>={
+  frame:[0,.16,.96],vessel:[0,.27,1.04],liquid:[0,.60,1.08],lid:[0,.83,.18],
+  headspace:[0,.54,.76],housing:[0,.21,1.20],hubCover:[0,.32,1.18],sampleLine:[0,.51,0],
+};
+function inspectionPath(id:string,p:Point,offset:Point):Point {
+  return pullPaths[id]??[offset[0]*.64+p[0]*.18,.35+Math.max(0,offset[1])*.31,.24+offset[2]*.55];
+}
 export function Part({id,owner,p=[0,0,0],offset=[0,0,0],children,hover}:{id:string;owner:string;p?:Point;offset?:Point;children:ReactNode;hover:Hover}) {
   const ref=useRef<Group>(null);
+  const content=useRef<Group>(null);
+  const marker=useRef<Group>(null);
   const outline=useRef<BoxHelper|null>(null);
+  const connector=useRef<BufferAttribute>(null);
+  const points=useMemo(()=>new Float32Array(6),[]);
+  const center=useMemo(()=>new Vector3(),[]);
   const scene=useThree(s=>s.scene);
   const visible=useApp(s=>s.layer[parts[id]?.layer??'support']);
   const selected=useApp(s=>s.selectedNode===owner&&s.component===id);
   const mode=useApp(s=>s.mode);
   const lang=useApp(s=>s.lang);
-  const focused=useApp(s=>s.selectedNode===owner&&s.component==='overview');
+  const overview=useApp(s=>s.selectedNode===owner&&['overview','hub','pm'].includes(s.component));
+  const inspected=selected&&!overview;
   const name=localized(lang,parts[id]?.name??[id,id]);
+  const path=inspectionPath(id,p,offset);
   const reset=()=>{
     const helper=outline.current;
     if(helper){scene.remove(helper);helper.dispose();outline.current=null;}
@@ -145,28 +161,58 @@ export function Part({id,owner,p=[0,0,0],offset=[0,0,0],children,hover}:{id:stri
     const helper=outline.current;
     if(helper){scene.remove(helper);helper.dispose();outline.current=null;}
   },[scene,mode,visible]);
+  useLayoutEffect(()=>{
+    if(!inspected||!ref.current||!content.current||!marker.current) return;
+    ref.current.updateWorldMatrix(true,true);
+    const bounds=new Box3().setFromObject(content.current);
+    if(bounds.isEmpty()) return;
+    ref.current.worldToLocal(bounds.getCenter(center));
+    marker.current.position.copy(center);
+  },[center,inspected,visible]);
   useFrame((_,dt)=>{
     const s=useApp.getState();
     const ex=s.mode==='exploded'?s.explosion:0;
     if(ref.current) {
+      const x=p[0]+offset[0]*ex,y=p[1]+offset[1]*ex,z=p[2]+offset[2]*ex;
+      const pull=inspected?1-ex*.3:0;
       const movement=s.reduced?1:1-Math.exp(-Math.min(dt,.08)*11);
       ref.current.position.set(
-        MathUtils.lerp(ref.current.position.x,p[0]+offset[0]*ex,movement),
-        MathUtils.lerp(ref.current.position.y,p[1]+offset[1]*ex,movement),
-        MathUtils.lerp(ref.current.position.z,p[2]+offset[2]*ex,movement),
+        MathUtils.lerp(ref.current.position.x,x+path[0]*pull,movement),
+        MathUtils.lerp(ref.current.position.y,y+path[1]*pull,movement),
+        MathUtils.lerp(ref.current.position.z,z+path[2]*pull,movement),
       );
+      if(connector.current) {
+        const at=ref.current.position;
+        connector.current.setXYZ(0,center.x+x-at.x,center.y+y-at.y,center.z+z-at.z);
+        connector.current.setXYZ(1,center.x,center.y,center.z);
+        connector.current.needsUpdate=true;
+      }
       outline.current?.update();
     }
   });
-  if(!visible || (mode==='isolated'&&!selected&&!focused)) return null;
-  const activate=(event:ThreeEvent<MouseEvent>)=>{event.stopPropagation();useApp.getState().focus(owner,id);};
+  if((!visible&&!inspected)||(mode==='isolated'&&!selected&&!overview)) return null;
+  const activate=(event:ThreeEvent<MouseEvent>)=>{
+    if(event.delta>5) return;
+    event.stopPropagation();
+    useApp.getState().focus(owner,id);
+  };
   return <group ref={ref} position={p} onClick={activate}
     onPointerOver={event=>{
       event.stopPropagation();
-      if(ref.current&&!outline.current){outline.current=new BoxHelper(ref.current,'#298b79');scene.add(outline.current);}
+      if(content.current&&!outline.current){outline.current=new BoxHelper(content.current,'#298b79');scene.add(outline.current);}
       hover(name,owner,id);
     }} onPointerOut={()=>{reset();hover('','','');}}>
-    {children}
-    {selected&&<Html position={[0,.18,0]} center zIndexRange={[6,2]}><span className="scene-target" aria-hidden>+</span></Html>}
+    <group ref={content}>{children}</group>
+    {inspected&&<>
+      <lineSegments frustumCulled={false} renderOrder={2} raycast={passThrough}>
+        <bufferGeometry><bufferAttribute ref={connector} attach="attributes-position" args={[points,3]}/></bufferGeometry>
+        <lineBasicMaterial color="#258d7c" opacity={.72} transparent depthTest={false} depthWrite={false}/>
+      </lineSegments>
+      <group ref={marker}>
+        <Html center zIndexRange={[6,2]} style={{pointerEvents:'none'}}>
+          <span className="scene-target" data-part={id} data-owner={owner} aria-hidden>+</span>
+        </Html>
+      </group>
+    </>}
   </group>;
 }

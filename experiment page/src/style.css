@@ -68,6 +68,7 @@ small {font-size:11px;}
 .jump-menu button {padding:7px 11px;text-align:left;border-radius:4px;}
 .jump-menu button:hover {background:var(--accent-bg);}
 .mobile-draw,.drawer-close,.drawer-scrim {display:none!important;}
+.mobile-part-actions {display:none;}
 .workspace {display:grid;grid-template-columns:238px minmax(0,1fr) 292px;min-height:0;}
 .workspace.hide-left {grid-template-columns:0 minmax(0,1fr) 292px;}
 .workspace.hide-right {grid-template-columns:238px minmax(0,1fr) 0;}
@@ -320,6 +321,14 @@ button,input,select {transition:background-color .14s,border-color .14s,color .1
   .chart-controls select {max-width:115px;}
 }
 @media (max-width:930px) {
+  .mobile-part-actions {display:flex;gap:1px;align-items:stretch;flex:none;background:#1b3b3e;border-top:1px solid #50736f;color:#e6f6f2;}
+  .mobile-part-actions button {display:flex;align-items:center;gap:8px;padding:7px 12px;min-height:40px;text-align:left;min-width:0;}
+  .mobile-part-actions button:first-child {flex:1;}
+  .mobile-part-actions button:last-child {border-left:1px solid #44625f;}
+  .mobile-part-actions button svg {flex:none;}
+  .mobile-part-actions button:first-child svg:last-child {margin-left:auto;}
+  .mobile-part-actions button span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:650;}
+  .mobile-part-actions button small {font:10px var(--font-mono);color:#9adfce;margin-right:8px;}
   .workspace,.workspace.hide-left,.workspace.hide-right,.workspace.hide-left.hide-right {grid-template-columns:minmax(0,1fr);}
   .workspace.hide-left .col-left,.workspace.hide-right .col-right {visibility:visible;}
   .col-center {grid-template-rows:minmax(0,1fr) minmax(218px,28vh);}

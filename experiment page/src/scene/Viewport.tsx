@@ -97,6 +97,7 @@ function System({sim,hover}:{sim:Simulation;hover:(name:string,owner:string,part
   const quality=useApp(s=>s.quality);
   const shadows=useApp(s=>s.shadows)&&quality!=='low';
   const selected=useApp(s=>s.selectedNode);
+  const component=useApp(s=>s.component);
   const showSupport=useApp(s=>s.layer.support);
   const total=sim.nodes.length;
   const positionsList=useMemo(()=>Array.from({length:total},(_,i)=>positions(i,total)),[total]);
@@ -104,6 +105,8 @@ function System({sim,hover}:{sim:Simulation;hover:(name:string,owner:string,part
   const si=Math.max(0,sim.nodes.findIndex(n=>n.id===selected));
   const detailed=big?[sim.nodes[si]]:sim.nodes;
   const only=mode==='isolated';
+  const branches=!big&&!only&&mode!=='exploded'?sim.nodes:
+    component==='sampleLine'?sim.nodes.filter(n=>n.id===selected):[];
   return <>
     <color attach="background" args={['#eaf0f1']}/>
     <hemisphereLight args={['#f4ffff','#8da4a4',2.32]}/>
@@ -122,10 +125,15 @@ function System({sim,hover}:{sim:Simulation;hover:(name:string,owner:string,part
       const at=big?clusterPosition(i,sim.nodes.length):positionsList[i];
       return <BioNode key={n.id} node={n} at={at} s={sim} hover={hover}/>;
     })}
-    {!big&&!only&&mode!=='exploded'&&sim.nodes.map((n,i)=><Branch key={n.id} n={n} s={sim} at={positionsList[i]} hub={extraHub(n.hub)} hover={hover}/>)}
-    {(big?sim.hubs.slice(0,1):sim.hubs.slice(0,5)).map((_,i)=>!only||selected===('HUB-'+String(i+1).padStart(2,'0'))?
-      <Hub key={i} s={sim} hover={hover} index={i} at={extraHub(i)}/>:null)}
-    {(!only||selected==='PM')&&(!big||sim.pmEnabled)&&<DryFilter s={sim} hover={hover}/>}
+    {branches.map(n=>{
+      const i=sim.nodes.indexOf(n);
+      return <Branch key={n.id} n={n} s={sim} at={big?clusterPosition(i,total):positionsList[i]} hub={extraHub(n.hub)} hover={hover}/>;
+    })}
+    {sim.hubs.map((_,i)=>{
+      const chosen=selected===('HUB-'+String(i+1).padStart(2,'0'));
+      return (chosen||(!only&&i<(big?1:5)))?<Hub key={i} s={sim} hover={hover} index={i} at={extraHub(i)}/>:null;
+    })}
+    {(!only||selected==='PM')&&(!big||sim.pmEnabled||selected==='PM')&&<DryFilter s={sim} hover={hover}/>}
     {mode==='electronics'&&<gridHelper position={[0,-.04,.2]} args={[10,20,'#6f9c96','#9eaaa8']}/>}
     <CameraRig count={sim.nodes.length}/>
   </>;
