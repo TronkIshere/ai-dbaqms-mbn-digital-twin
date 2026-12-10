@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, ArrowDownUp, ArrowLeft, ArrowUpRight, Beaker, CircleGauge, Cpu, Focus, Scan, Sparkles, X } from 'lucide-react';
 import { hubParts, nodeParts, parts, pmParts } from '../scene/parts';
+import { partRoutes, routeStyles } from '../scene/routes';
 import { choices, compatibility, selected } from '../domain/hardware';
 import { keys, localized, PARAMETERS, type Lang, type Parameter, type Pair } from '../domain/config';
 import { assessment, parseIntent, type Intent } from '../domain/contracts';
@@ -148,6 +149,7 @@ function ComponentPanel() {
   const overview=assemblyComponent(owner);
   const inspectable=node?nodeParts:hub?hubParts:pmParts;
   const inspecting=inspectable.includes(component);
+  const routes=partRoutes(owner,component);
   const displayName=partName(component,lang,node?.blank);
   const role=component==='liquid'
     ?localized(lang,node?.blank
@@ -202,6 +204,12 @@ function ComponentPanel() {
         <p className="part-reference"><Scan size={13} aria-hidden="true"/>{component.toUpperCase()}</p>
         <h3>{displayName}</h3>
         <p className="part-role">{role}</p>
+        {routes.length>0&&<div className="part-routes">
+          <h4>{localized(lang,['Tuyến kết nối trong mô hình','Connections in the model'])}</h4>
+          <ul>{routes.map(route=><li key={route}>
+            <span aria-hidden="true" style={{background:routeStyles[route].color}}/>{localized(lang,routeStyles[route].label)}
+          </li>)}</ul>
+        </div>}
         {readouts.length>0&&<div className="part-readouts">
           <h4><Activity size={13} aria-hidden="true"/>{l('simulated')}</h4>
           <dl>{readouts.map(([label,value,unit])=><div key={label}>

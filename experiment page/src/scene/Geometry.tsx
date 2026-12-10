@@ -70,10 +70,13 @@ export function Valve({state='CLOSED'}:{state?:string}) {
   </group>;
 }
 type FlowSpec={speed:number;color:string;count?:number;size?:number};
-export function Tube({points,color=colors.steel,radius=.019,flow,opacity=1}:{points:Point[];color?:string;radius?:number;flow?:FlowSpec;opacity?:number}) {
+export function Tube({points,color=colors.steel,radius=.019,flow,opacity=1,trace=false}:{points:Point[];color?:string;radius?:number;flow?:FlowSpec;opacity?:number;trace?:boolean}) {
   const path=useMemo(()=>new CatmullRomCurve3(points.map(v3),false,'centripetal'),[points]);
   const tube=useMemo(()=>new TubeGeometry(path,56,radius,7,false),[path,radius]);
   useLayoutEffect(()=>()=>tube.dispose(),[tube]);
+  if(trace)return <mesh geometry={tube} raycast={passThrough} renderOrder={3}>
+    <meshBasicMaterial color={color} depthTest={false} depthWrite={false} transparent opacity={.88}/>
+  </mesh>;
   return <group>
     <mesh geometry={tube}><meshStandardMaterial color={color} roughness={.48} opacity={opacity} transparent={opacity<1} depthWrite={opacity>.85}/></mesh>
     {flow&&flow.speed>0&&<Flow path={path} {...flow}/>}

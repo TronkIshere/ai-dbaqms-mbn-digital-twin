@@ -4,6 +4,7 @@ import { useApp } from '../app/store';
 import { localized } from '../domain/config';
 import { density, flowFor, lightFor, particleFilter, sampleFlowFor, samplingOpen, valveAt, type Node, type Simulation } from '../domain/simulation';
 import { Board, Box, Cylinder, Motor, Part, Plate, Suspension, Tube, Valve, colors, type Point } from './Geometry';
+import { partRoutes, routeStyles } from './routes';
 
 type Hover=(name:string, owner:string, part:string)=>void;
 export const hubAt:Point=[1.25,0,1.67];
@@ -33,6 +34,8 @@ export function BioNode({node,s,at,hover}:{node:Node;s:Simulation;at:Point;hover
   const maintenance=useApp(a=>a.layer.maintenance);
   const water=useApp(a=>a.layer.water||a.mode==='biology');
   const selectedNode=useApp(a=>a.selectedNode===node.id);
+  const selectedPart=useApp(a=>a.selectedNode===node.id?a.component:'');
+  const routes=partRoutes(node.id,selectedPart);
   const inspectingHeadspace=useApp(a=>a.selectedNode===node.id&&a.component==='headspace');
   const alert=s.alerts.some(a=>a.nodeId===node.id&&!a.recovered&&a.severity!=='info');
   const section=mode==='section';
@@ -53,6 +56,8 @@ export function BioNode({node,s,at,hover}:{node:Node;s:Simulation;at:Point;hover
   const loop=useMemo<Point[]>(()=>[[.43,.4,.05],[.82,.3,.18],[.88,.61,.34],[.75,.96,.37],[.54,1.03,.11]],[]);
   const cables=useMemo<Point[]>(()=>[[.82,.26,.58],[.78,.34,.55],[.70,.31,.14],[.75,.41,-.3],[.70,1.59,-.40]],[]);
   return <group position={at}>
+    {routes.includes('aeration')&&[airIn,aeration,exhaust].map((points,i)=><Tube key={i} trace points={points} color={routeStyles.aeration.color} radius={.034}/>)}
+    {routes.includes('power')&&<Tube trace points={cables} color={routeStyles.power.color} radius={.023}/>}
     <Part id="frame" {...item} offset={[0,-.32,0]}>
       <Plate width={2.18} depth={1.55} height={.13} p={[0,.075,.05]} color={selectedNode?'#bdcfcd':'#c2ceca'}/>
       <Plate width={2.10} depth={1.49} height={.045} p={[0,.16,.05]} color="#d9e2df"/>
@@ -158,6 +163,8 @@ export function BioNode({node,s,at,hover}:{node:Node;s:Simulation;at:Point;hover
 
 export function Hub({s,hover,at=hubAt,index=0}:{s:Simulation;hover:Hover;at?:Point;index?:number}) {
   const id='HUB-'+String(index+1).padStart(2,'0');
+  const selectedPart=useApp(a=>a.selectedNode===id?a.component:'');
+  const routes=partRoutes(id,selectedPart);
   const layer=useApp(a=>a.layer.hub||(a.selectedNode===id&&a.component!=='hub'&&a.component!=='overview'));
   const labels=useApp(a=>a.layer.labels);
   const mode=useApp(a=>a.mode);
@@ -170,6 +177,8 @@ export function Hub({s,hover,at=hubAt,index=0}:{s:Simulation;hover:Hover;at?:Poi
   if(!layer||!h) return null;
   const opacity=mode==='xray'||mode==='section'||mode==='electronics'?.13:mode==='transparent'?.25:.48;
   return <group position={at}>
+    {routes.includes('sample')&&<Tube trace points={gasLine} color={routeStyles.sample.color} radius={.027}/>}
+    {routes.includes('power')&&<Tube trace points={cables} color={routeStyles.power.color} radius={.023}/>}
     <Part id="housing" {...item} offset={[0,-.23,0]}>
       <Plate width={2.30} depth={1.55} height={.15} p={[0,.10,0]} color="#9facad"/>
       <Box p={[0,.21,0]} size={[2.20,.13,1.40]} color="#314645"/>
@@ -229,6 +238,7 @@ export function Hub({s,hover,at=hubAt,index=0}:{s:Simulation;hover:Hover;at?:Poi
   </group>;
 }
 export function DryFilter({s,hover}:{s:Simulation;hover:Hover}) {
+  const selectedPart=useApp(a=>a.selectedNode==='PM'?a.component:'');
   const labels=useApp(a=>a.layer.labels);
   const lang=useApp(a=>a.lang);
   const mode=useApp(a=>a.mode);
@@ -236,6 +246,7 @@ export function DryFilter({s,hover}:{s:Simulation;hover:Hover}) {
   const item={hover,owner:'PM'};
   const path=useMemo<Point[]>(()=>[[-1.28,.44,.12],[-.8,.44,.12],[-.47,.44,.12],[.2,.44,.12],[.88,.44,.12],[1.25,.44,.12]],[]);
   return <group position={pmAt}>
+    {partRoutes('PM',selectedPart).includes('dry')&&<Tube trace points={path} color={routeStyles.dry.color} radius={.027}/>}
     <Part id="pm" {...item} offset={[0,-.18,0]}>
       <Plate width={2.52} depth={1.1} height={.12} p={[0,.07,0]} color="#aab7b6"/>
       <Box size={[2.4,.12,1.03]} color="#617676" p={[0,.19,0]}/>
@@ -267,6 +278,7 @@ export function DryFilter({s,hover}:{s:Simulation;hover:Hover}) {
   </group>;
 }
 export function Branch({s,n,at,hub,hover}:{s:Simulation;n:Node;at:Point;hub:Point;hover:Hover}) {
+  const selectedPart=useApp(a=>a.selectedNode===n.id?a.component:'');
   const index=s.nodes.indexOf(n);
   const offset=(index%5)*.063;
   const color=samplingOpen(s,n)?'#bf9b54':'#879c96';
@@ -275,6 +287,9 @@ export function Branch({s,n,at,hub,hover}:{s:Simulation;n:Node;at:Point;hub:Poin
     [at[0]+.84,at[1]+.30,at[2]+.38],[at[0]+.85,.17,at[2]+.65+offset],
     [(at[0]+hub[0])*.50,.155,hub[2]-.87+offset],[hub[0]-.87+offset,.34,hub[2]-.47],
   ],[at,hub,offset]);
-  return <Part id="sampleLine" owner={n.id} hover={hover}><Tube points={points} color={color} radius={.018}
-    flow={samplingOpen(s,n)?{speed:sampleFlowFor(s)*.84,color:'#f5cf83',count:20}:undefined}/></Part>;
+  return <>
+    <Part id="sampleLine" owner={n.id} hover={hover}><Tube points={points} color={color} radius={.018}
+      flow={samplingOpen(s,n)?{speed:sampleFlowFor(s)*.84,color:'#f5cf83',count:20}:undefined}/></Part>
+    {partRoutes(n.id,selectedPart).includes('sample')&&<Tube trace points={points} color={routeStyles.sample.color} radius={.028}/>}
+  </>;
 }

@@ -10,6 +10,7 @@ import { ambientCO2, ambientPM, density, flowFor, power, samplingOpen, type Simu
 import { BioNode, Branch, DryFilter, Hub, clusterPosition, hubAt, pmAt, positions } from './Assemblies';
 import { Plate, type Point } from './Geometry';
 import { parts } from './parts';
+import { partRoutes } from './routes';
 import { useLabels } from '../app/ui';
 
 function canGL() {
@@ -106,7 +107,7 @@ function System({sim,hover}:{sim:Simulation;hover:(name:string,owner:string,part
   const detailed=big?[sim.nodes[si]]:sim.nodes;
   const only=mode==='isolated';
   const branches=!big&&!only&&mode!=='exploded'?sim.nodes:
-    component==='sampleLine'?sim.nodes.filter(n=>n.id===selected):[];
+    partRoutes(selected,component).includes('sample')?sim.nodes.filter(n=>n.id===selected):[];
   return <>
     <color attach="background" args={['#eaf0f1']}/>
     <hemisphereLight args={['#f4ffff','#8da4a4',2.32]}/>

@@ -162,3 +162,8 @@
   font-size: 11px;
   grid-template-columns: minmax(0, auto) minmax(0, 1fr);
 }
+.part-routes {border-top:1px solid #36545a;margin:10px 0;padding-top:8px;font-size:11px;}
+.part-routes h4 {color:#a7d6cf;font-size:11px;margin:0 0 5px;}
+.part-routes ul {padding:0;list-style:none;margin:0;display:grid;gap:4px;}
+.part-routes li {display:flex;align-items:center;gap:7px;}
+.part-routes li span {width:14px;height:4px;flex:none;border-radius:3px;outline:1px solid #afc6ca80;}
