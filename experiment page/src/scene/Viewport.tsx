@@ -147,14 +147,14 @@ function Diagram({sim}: {sim:Simulation}) {
   const explosion=useApp(s=>s.explosion);
   return <div className={'diagram '+(mode==='xray'?'diagram-xray':'')} data-testid="diagram">
     <div className="diagram-title"><BoxIcon size={16}/>{l('fallback')}</div>
-    <div className="diagram-grid" style={{gap:10+explosion*10}}>
-      {layer.containers&&sim.nodes.slice(0,sim.nodes.length>10?100:8).map(n=><button key={n.id} className={'diagram-node '+(n.blank?'control':'')}
+    <div className="diagram-grid flex justify-center flex-wrap gap-[9px] max-w-187.5 overflow-auto p-[5px] min-h-10" style={{gap:10+explosion*10}}>
+      {layer.containers&&sim.nodes.slice(0,sim.nodes.length>10?100:8).map(n=><button key={n.id} className={'diagram-node grid place-items-center gap-[3px] min-w-18 min-h-[73px] p-[5px] '+(n.blank?'control':'')}
         aria-label={n.id} onClick={()=>focus(n.id,'overview')} style={{transform:'translateY('+(-explosion*((Number(n.id.slice(3))%3)*8))+'px)'}}>
         <span><Waves size={20}/></span><b>{n.id}</b><small>{n.blank?l('blank'):flowFor(sim,n).toFixed(2)+' L/min'}</small>
         {layer.sampling&&<small>{samplingOpen(sim,n)?l('sampleOpen'):l('sampleClosed')}</small>}
       </button>)}
     </div>
-    {layer.hub&&<button className="diagram-hub" onClick={()=>focus('HUB-01','hub')}><Radio size={18}/> HUB-01 · {sim.hubs[0].phase}</button>}
+    {layer.hub&&<button className="diagram-hub px-2.5 py-[7px]" onClick={()=>focus('HUB-01','hub')}><Radio size={18}/> HUB-01 · {sim.hubs[0].phase}</button>}
   </div>;
 }
 
@@ -173,41 +173,41 @@ export function Viewport() {
   const node=sim.nodes.find(n=>n.id===hover.owner);
   const detail=parts[hover.part];
   const q=quality==='low'?1:quality==='high'?1.75:1.35;
-  return <div className="viewport" aria-label={l('scene')} tabIndex={0} onKeyDown={event=>{
+  return <div className="viewport relative flex-1 min-h-0 isolate overflow-hidden" aria-label={l('scene')} tabIndex={0} onKeyDown={event=>{
     if(event.target!==event.currentTarget) return;
     if(event.key==='0'){frame('fit');event.preventDefault();}
     if(event.key==='1'){frame('front');event.preventDefault();}
     if(event.key==='2'){frame('top');event.preventDefault();}
     if(event.key==='3'){frame('side');event.preventDefault();}
   }}>
-    <div className="scene-render">
+    <div className="scene-render absolute inset-0">
       {gl?<SceneBoundary fallback={<Diagram sim={sim}/>}>
         <Canvas aria-label={l('scene')} shadows={shadows} dpr={[1,q]} gl={{antialias:quality!=='low',alpha:false,powerPreference:'high-performance'}} data-testid="webgl">
           <Suspense fallback={null}><System sim={sim} hover={move}/></Suspense>
         </Canvas>
       </SceneBoundary>:<Diagram sim={sim}/>}
     </div>
-    <div className="viewport-title">
-      <div className="scene-kicker"><span className="status-dot" />{l('liveModel')}</div>
+    <div className="viewport-title absolute left-[17px] top-4.5 pointer-events-none">
+      <div className="scene-kicker uppercase flex items-center gap-1.5"><span className="status-dot" />{l('liveModel')}</div>
       <h2>{l('assemblyTitle')}</h2>
       <p>{sim.nodes.length} Bio-Node{sim.nodes.length===1?'':'s'} <span> / </span> {sim.hubs.length} Measurement Hub{sim.hubs.length===1?'':'s'}</p>
     </div>
-    <div className="view-indicator"><BoxIcon size={14}/>{l(mode)}</div>
-    <div className="view-presets">
+    <div className="view-indicator absolute top-[17px] right-[13px] flex gap-1.5 items-center px-[7px] py-[5px] pointer-events-none"><BoxIcon size={14}/>{l(mode)}</div>
+    <div className="view-presets absolute right-[13px] top-[57px] grid gap-[3px] p-[3px]">
       <button title={l('fit')} aria-label={l('fit')} onClick={()=>frame('fit')}><LocateFixed size={17}/></button>
       <button title={l('iso')} aria-label={l('iso')} onClick={()=>frame('iso')}><BoxIcon size={17}/></button>
       <button title={l('xray')} aria-label={l('xray')} aria-pressed={mode==='xray'} onClick={()=>go(mode==='xray'?'assembled':'xray')}><SlidersHorizontal size={16}/></button>
     </div>
     <div className="scene-hud">
-      <div><span className="legend-line intake"/>{l('legendAir')}</div>
-      <div><span className="legend-line gas"/>{l('legendGas')}</div>
-      <div><span className="legend-line liquid"/>{l('legendLiquid')}</div>
+      <div><span className="legend-line w-3.5 h-0.5 intake"/>{l('legendAir')}</div>
+      <div><span className="legend-line w-3.5 h-0.5 gas"/>{l('legendGas')}</div>
+      <div><span className="legend-line w-3.5 h-0.5 liquid"/>{l('legendLiquid')}</div>
     </div>
     <div className="hud-values">
       <span>CO₂ <b>{Math.round(ambientCO2(sim))}</b> ppm</span>
       <span>PM₂.₅ <b>{ambientPM(sim).toFixed(0)}</b> µg/m³</span>
       <span><b>{power(sim).toFixed(1)}</b> W</span>
     </div>
-    {hover.name&&detail&&<div className="hover-detail"><b>{hover.name}</b><small>{hover.owner} {node?'· '+(node.blank?l('blank'):density(node).toFixed(2)+' g/L'):''}</small><p>{localized(lang,detail.description)}</p></div>}
+    {hover.name&&detail&&<div className="hover-detail absolute bottom-12 left-3.5 max-w-[min(238px,70%)] px-2.5 py-[9px] pointer-events-none"><b>{hover.name}</b><small>{hover.owner} {node?'· '+(node.blank?l('blank'):density(node).toFixed(2)+' g/L'):''}</small><p>{localized(lang,detail.description)}</p></div>}
   </div>;
 }

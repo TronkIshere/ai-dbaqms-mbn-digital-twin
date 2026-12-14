@@ -152,12 +152,12 @@ export function BioNode({node,s,at,hover}:{node:Node;s:Simulation;at:Point;hover
     </Part>
     {water&&s.settings.recirculation>0&&<Tube points={loop} radius={.022} color="#478cc4" flow={{speed:s.settings.recirculation*.28,color:'#79baf0',count:9}}/>}
     {labels&&mode!=='isolated'&&<Html position={[0,2.24,0]} center zIndexRange={[8,1]}>
-      <button className={'scene-label'+(selectedNode?' scene-label-active':'')} onClick={()=>useApp.getState().focus(node.id,'overview')} aria-label={node.id}>
-        <span className={'scene-led'+(node.blank?' control':alert?' warning':'')}/>{node.id}<span className="scene-label-role">{node.blank?localized(lang,['ĐỐI CHỨNG','CONTROL']):localized(lang,['TẢO','ALGAE'])}</span>
+      <button className={'scene-label flex items-center gap-[5px] whitespace-nowrap px-1.5 py-[5px]'+(selectedNode?' scene-label-active':'')} onClick={()=>useApp.getState().focus(node.id,'overview')} aria-label={node.id}>
+        <span className={'scene-led'+(node.blank?' control':alert?' warning':'')}/>{node.id}<span className="scene-label-role pl-[5px] ml-px">{node.blank?localized(lang,['ĐỐI CHỨNG','CONTROL']):localized(lang,['TẢO','ALGAE'])}</span>
       </button>
     </Html>}
     {(maintenance||mode==='maintenance')&&<Html position={[.7,1.05,.26]} center zIndexRange={[9,1]}><span className={'maint-marker '+(alert?'alert':'')}>!</span></Html>}
-    {dimension&&<Html position={[-.54,1.14,.67]} center zIndexRange={[7,1]}><span className="dim-label">{node.volume.toFixed(2)} L</span></Html>}
+    {dimension&&<Html position={[-.54,1.14,.67]} center zIndexRange={[7,1]}><span className="dim-label px-1 py-px whitespace-nowrap">{node.volume.toFixed(2)} L</span></Html>}
   </group>;
 }
 
@@ -231,8 +231,8 @@ export function Hub({s,hover,at=hubAt,index=0}:{s:Simulation;hover:Hover;at?:Poi
         flow={valveOpen?{speed:sampleFlowFor(s)*1.5,color:'#ffe2a4',count:14}:undefined}/>
     </Part>
     {labels&&mode!=='isolated'&&<Html position={[0,1.09,0]} center zIndexRange={[8,1]}>
-      <button className="scene-label scene-hub-label" onClick={()=>useApp.getState().focus(id,'hub')}>
-        <span className={'scene-led '+(h.phase==='ERROR'?'warning':'')}/>{id}<span className="scene-label-role">{localized(lang,['DÙNG CHUNG','SHARED'])}</span>
+      <button className="scene-label flex items-center gap-[5px] whitespace-nowrap px-1.5 py-[5px] scene-hub-label" onClick={()=>useApp.getState().focus(id,'hub')}>
+        <span className={'scene-led '+(h.phase==='ERROR'?'warning':'')}/>{id}<span className="scene-label-role pl-[5px] ml-px">{localized(lang,['DÙNG CHUNG','SHARED'])}</span>
       </button>
     </Html>}
   </group>;
@@ -271,8 +271,8 @@ export function DryFilter({s,hover}:{s:Simulation;hover:Hover}) {
         flow={pm.flow>0?{speed:pm.flow/65,color:'#90d7e4',count:17}:undefined}/>
     </Part>
     {labels&&mode!=='isolated'&&<Html position={[0,.99,0]} center zIndexRange={[8,1]}>
-      <button className="scene-label scene-pm-label" onClick={()=>useApp.getState().focus('PM','pm')}>
-        <span className={'scene-led '+(s.pmEnabled?'':'idle')}/>PM / HEPA<span className="scene-label-role">{s.pmEnabled?localized(lang,['ĐANG CHẠY','ON']):localized(lang,['TÙY CHỌN','OPTION'])}</span>
+      <button className="scene-label flex items-center gap-[5px] whitespace-nowrap px-1.5 py-[5px] scene-pm-label" onClick={()=>useApp.getState().focus('PM','pm')}>
+        <span className={'scene-led '+(s.pmEnabled?'':'idle')}/>PM / HEPA<span className="scene-label-role pl-[5px] ml-px">{s.pmEnabled?localized(lang,['ĐANG CHẠY','ON']):localized(lang,['TÙY CHỌN','OPTION'])}</span>
       </button>
     </Html>}
   </group>;

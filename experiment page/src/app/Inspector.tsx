@@ -37,10 +37,10 @@ const reasons:Record<string,Pair>={
 };
 
 function StatusLine({label,value,tone=''}:{label:string;value:string;tone?:string}) {
-  return <div className="status-line"><span>{label}</span><b className={tone}><i/>{value}</b></div>;
+  return <div className="status-line flex items-center justify-between gap-[5px] min-h-8 px-[7px] py-1.5"><span>{label}</span><b className={tone}><i/>{value}</b></div>;
 }
 function Stat({label,value,unit}:{label:string;value:string;unit:string}){
-  return <div className="detail-stat"><span>{label}</span><strong>{value}</strong><small>{unit}</small></div>;
+  return <div className="detail-stat p-[7px] min-w-0"><span>{label}</span><strong>{value}</strong><small>{unit}</small></div>;
 }
 
 type Readout = [label:string,value:string,unit?:string];
@@ -164,9 +164,9 @@ function ComponentPanel() {
   const chosen=option&&spec.slot&&choices(spec.slot).some(h=>h.id===option)?option:installed?.id;
   const dry=particleFilter(sim);
   const results=compatibility(sim.parts,sim.settings.flow,sim.settings.sampleFlow,sim.pmEnabled?dry.flow:0,ambientCO2(sim),read?.oxygen?Math.abs(read.oxygen-sim.settings.oxygen):0);
-  return <div className="property-panel" ref={scroller}>
-    <div className="side-title">
-      <div className="property-id"><h2>{owner==='PM'?'PM / HEPA':owner}</h2><span className="device-tag">{node?(node.blank?l('blank'):l('algae')):hub?l('sharedHub'):l('optional')}</span></div>
+  return <div className="property-panel flex-1 min-h-0" ref={scroller}>
+    <div className="side-title px-[15px] pt-4.5 pb-[11px]">
+      <div className="property-id flex items-center gap-2 flex-wrap"><h2>{owner==='PM'?'PM / HEPA':owner}</h2><span className="device-tag px-[5px] py-[3px] max-w-full">{node?(node.blank?l('blank'):l('algae')):hub?l('sharedHub'):l('optional')}</span></div>
       {!inspecting&&node&&<p className="muted">{node.blank?l('blank')+' · BBM': 'Chlorella vulgaris · '+node.batch}</p>}
       <div className="part-pickers">
         <label className="part-picker">{localized(lang,['Cụm thiết bị','Assembly'])}
@@ -199,7 +199,7 @@ function ComponentPanel() {
         </label>
       </div>
     </div>
-    <div className="property-content">
+    <div className="property-content px-3.5 pt-0 pb-4">
       {inspecting&&<div className="part-inspection" key={owner+'/'+component}>
         <p className="part-reference"><Scan size={13} aria-hidden="true"/>{component.toUpperCase()}</p>
         <h3>{displayName}</h3>
@@ -222,32 +222,32 @@ function ComponentPanel() {
         </div>
       </div>}
       {!inspecting&&node&&<>
-        <div className="status-board">
+        <div className="status-board overflow-hidden mb-3">
           <StatusLine label={l('hardwareHealth')} value={offline?l('offline'):hardwareFault?l('alerts'):node.active?l('online'):l('standby')} tone={offline||hardwareFault?'fault':''}/>
           <StatusLine label={l('nodeHealth')} value={score!==null&&score<60?l('alerts'):localized(lang,growth[phaseOf(sim,node)])} tone={score!==null&&score<60?'fault':node.blank?'neutral':''}/>
           <StatusLine label={l('measurementQuality')} value={read?read.reportedRate===null?'NQ':'VALID':l('samplePending')} tone={read&&read.reportedRate!==null?'':'neutral'}/>
         </div>
-        <h3 className="tiny-heading"><Activity size={14}/>{l('now')}</h3>
-        <div className="detail-stats">
+        <h3 className="tiny-heading flex items-center gap-1.5 uppercase"><Activity size={14}/>{l('now')}</h3>
+        <div className="detail-stats grid grid-cols-2 gap-[5px] mx-0 mt-[7px] mb-2.5">
           <Stat label={l('vesselVolume')} value={fixed(node.volume,2)} unit="L"/>
           <Stat label={l('flowRate')} value={fixed(flowFor(sim,node),2)} unit="L/min"/>
           <Stat label={l('bioDensity')} value={fixed(node.blank?0:density(node),2)} unit="g/L"/>
           <Stat label="pH" value={fixed(node.ph,2)} unit="pH"/>
         </div>
       </>}
-      {!inspecting&&hub&&<div className="status-board"><StatusLine label={l('phase')} value={hub.phase} /><StatusLine label={l('selectNode')} value={hub.selected??'—'}/><StatusLine label={l('quality')} value={read?read.reportedRate===null?'NQ':'VALID':'—'}/></div>}
-      {!inspecting&&data&&<div className="detail-stats">
+      {!inspecting&&hub&&<div className="status-board overflow-hidden mb-3"><StatusLine label={l('phase')} value={hub.phase} /><StatusLine label={l('selectNode')} value={hub.selected??'—'}/><StatusLine label={l('quality')} value={read?read.reportedRate===null?'NQ':'VALID':'—'}/></div>}
+      {!inspecting&&data&&<div className="detail-stats grid grid-cols-2 gap-[5px] mx-0 mt-[7px] mb-2.5">
         <Stat label="PM₂.₅ IN" value={fixed(data.inletPM25)} unit="µg/m³"/><Stat label="PM₂.₅ OUT" value={fixed(data.outletPM25)} unit="µg/m³"/>
         <Stat label="CADR" value={fixed(data.cadr)} unit="m³/h"/><Stat label="ΔP" value={fixed(data.drop)} unit="Pa"/>
       </div>}
-      {!inspecting&&<div className="button-row inspector-actions">
+      {!inspecting&&<div className="button-row inspector-actions mb-2">
         <button className="small-btn" onClick={()=>frame('focus')}><Focus size={15}/>{l('focus')}</button>
         <button className="small-btn" aria-pressed={mode==='isolated'} onClick={()=>go(mode==='isolated'?'assembled':'isolated')}><Scan size={15}/>{l('isolated')}</button>
       </div>}
       <section className={'property-section'+(inspecting?' part-specification':'')}>
         <h3>{inspecting?localized(lang,['Cấu hình tham chiếu','Reference specification']):displayName}</h3>
         {!inspecting&&<p>{role}</p>}
-        <dl className="kv">
+        <dl className="kv grid grid-cols-[auto_minmax(0,1fr)] gap-x-[7px] gap-y-1.5 mx-0 mt-2 mb-0.5">
           <dt>{l('identifier')}</dt><dd>{owner}/{component.toUpperCase()}</dd>
           <dt>{l('reference')}</dt><dd>{spec.source}</dd>
           {spec.inOut&&<><dt>{l('connections')}</dt><dd>{spec.inOut}</dd></>}
@@ -262,7 +262,7 @@ function ComponentPanel() {
             <dt>{l('cost')}</dt><dd>{currency(installed.cost)}</dd>
           </>}
         </dl>
-        {installed?.URL&&<a className="datasheet-link" target="_blank" rel="noreferrer" href={installed.URL}>{l('datasheet')}<ArrowUpRight size={13}/></a>}
+        {installed?.URL&&<a className="datasheet-link inline-flex gap-1 items-center underline mt-[5px]" target="_blank" rel="noreferrer" href={installed.URL}>{l('datasheet')}<ArrowUpRight size={13}/></a>}
         {installed?.special&&<p className="muted">{installed.special}</p>}
       </section>
       {spec.slot&&choices(spec.slot).length>1&&<section className="property-section">
@@ -276,7 +276,7 @@ function ComponentPanel() {
           }}><ArrowDownUp size={14}/>{l('replaceApply')}</button>
         </div>
       </section>}
-      {results.length>0&&component!=='overview'&&<section className="property-section"><h3>{l('compatibility')}</h3><ul className="plain-list">{results.map(key=><li key={key}>{localized(lang,warnings[key])}</li>)}</ul></section>}
+      {results.length>0&&component!=='overview'&&<section className="property-section"><h3>{l('compatibility')}</h3><ul className="plain-list mx-0 my-1.5 pl-[15px] list-disc">{results.map(key=><li key={key}>{localized(lang,warnings[key])}</li>)}</ul></section>}
       {node&&<section className="property-section">
         <h3>{l('assignment')}</h3>
         <div className="stack">
@@ -296,10 +296,10 @@ function Value({id}:{id:Parameter}) {
   const param=PARAMETERS[id];
   const name=localized(lang,param.label);
   const outside=param.range&&(value<param.range[0]||value>param.range[1]);
-  return <div className="parameter">
-    <div className="parameter-title">
+  return <div className="parameter px-0 py-2">
+    <div className="parameter-title flex items-center justify-between gap-1.5">
       <label htmlFor={'param-'+id} title={param.description?localized(lang,param.description):name}>{name}</label>
-      <div className="param-value"><input type="number" aria-label={name+' '+param.unit} min={param.min} max={param.max} step={param.step}
+      <div className="param-value flex items-center gap-[3px] flex-none"><input type="number" aria-label={name+' '+param.unit} min={param.min} max={param.max} step={param.step}
         value={value} onChange={e=>{if(e.target.value!=='') edit(id,e.target.valueAsNumber);}}/><small>{param.unit}</small>
       <button className="icon-btn" title={l('reset')+' '+name} aria-label={l('reset')+' '+name} onClick={()=>edit(id,param.value)}>↺</button></div>
     </div>
@@ -313,10 +313,10 @@ function ControlsPanel() {
   const sim=useApp(s=>s.sim);
   const switchSystem=useApp(s=>s.switchSystem);
   const [group,setGroup]=useState<typeof groups[number]>('air');
-  return <div className="side-content property-scroll">
+  return <div className="side-content p-3.5 min-h-0 flex-1 property-scroll">
     <h2>{l('controls')}</h2>
     <nav className="segmented">{groups.map(key=><button key={key} className={key===group?'active':''} onClick={()=>setGroup(key)}>{l(key)}</button>)}</nav>
-    <label className="check toggle advanced"><input type="checkbox" checked={adv} onChange={e=>setAdv(e.target.checked)}/>{l('advanced')}</label>
+    <label className="check toggle advanced mx-0 my-2"><input type="checkbox" checked={adv} onChange={e=>setAdv(e.target.checked)}/>{l('advanced')}</label>
     {group==='air'&&<div className="property-section compact">
       <label className="check"><input type="checkbox" checked={sim.room} onChange={()=>switchSystem('room')}/>{l('room')}</label>
       {sim.room&&<p className="muted">{l('roomHint')}</p>}
@@ -335,7 +335,7 @@ function MaintenancePanel() {
   const [percent,setPercent]=useState(25);
   const [last,setLast]=useState<string|null>(null);
   const l=useLabels();
-  return <div className="side-content property-scroll">
+  return <div className="side-content p-3.5 min-h-0 flex-1 property-scroll">
     <h2>{l('estimation')}</h2>
     <p className="muted">{l('estimateNote')}</p>
     <div className="property-section">
@@ -347,7 +347,7 @@ function MaintenancePanel() {
       <button className="small-btn primary" onClick={()=>{act(n.id,action,percent);setLast(l(actionLabels[action]));}}>{l('apply')}</button>
       {last&&<p className="muted" role="status">✓ {last}</p>}
     </div>
-    <div className="maintenance-list">{maintenance(sim,n).map(item=><div key={item.key}>
+    <div className="maintenance-list grid gap-1">{maintenance(sim,n).map(item=><div key={item.key}>
       <div><b>{l(actionLabels[item.key])}</b><small>{localized(lang,reasons[item.reason])}</small></div>
       <strong>{item.hours===null?l('unknownETA'):item.hours===0?l('due'):item.hours<1?Math.ceil(item.hours*60)+' '+l('minutes'):item.hours<24?Math.ceil(item.hours)+' '+l('hours'):(item.hours/24).toFixed(1)+' '+l('days')}</strong>
     </div>)}</div>
@@ -382,15 +382,15 @@ function AgentPanel() {
     const answer=parseIntent(sim,text,n.id);
     setIntent(answer);setDecision('');send(answer);
   };
-  return <div className="side-content property-scroll">
+  return <div className="side-content p-3.5 min-h-0 flex-1 property-scroll">
     <h2>{l('scripted')}</h2>
     <p className="muted">{l('agentNote')}</p>
-    <div className="agent-assessment"><Sparkles size={15}/><span>{n.id} · {report.status}</span><small>{report.measurement_quality}</small></div>
+    <div className="agent-assessment flex gap-1.5 items-center p-[7px] mx-0 my-2"><Sparkles size={15}/><span>{n.id} · {report.status}</span><small>{report.measurement_quality}</small></div>
     <form className="stack" onSubmit={e=>{e.preventDefault();if(prompt.trim())execute(prompt);}}>
       <label className="field-label">{l('command')}<textarea value={prompt} onChange={e=>setPrompt(e.target.value)} maxLength={180} rows={2} aria-label={l('command')}/></label>
       <button className="small-btn primary" type="submit" disabled={!prompt.trim()}>{l('send')}</button>
     </form>
-    <div className="agent-samples">{examples.map(pair=><button className="small-btn" key={pair[1]} onClick={()=>{const text=localized(lang,pair);setPrompt(text);execute(text);}}>{localized(lang,pair)}</button>)}</div>
+    <div className="agent-samples flex flex-wrap gap-1 mt-2">{examples.map(pair=><button className="small-btn" key={pair[1]} onClick={()=>{const text=localized(lang,pair);setPrompt(text);execute(text);}}>{localized(lang,pair)}</button>)}</div>
     {intent&&<section aria-live="polite" className="property-section">
       <h3>{localized(lang,kinds[intent.kind])}</h3>
       {intent.kind==='compare'&&intent.ids.map(id=>{
@@ -401,7 +401,7 @@ function AgentPanel() {
       {intent.kind==='alerts'&&<p>{activeAlerts(sim).map(a=>a.rule+':'+a.nodeId).slice(0,8).join(' · ')||'—'}</p>}
       {intent.kind==='health'&&<p>{report.status} · {l('quality')} {report.measurement_quality} · [{report.evidence_ids.join(', ')||'—'}]</p>}
       {intent.kind==='maintenance'&&<p>{report.recommended_actions.map(key=>l(actionLabels[key])).join(' · ')||l('unknownETA')}</p>}
-      <ol className="trace-list">{intent.trace.map(t=><li key={t}>{t}</li>)}</ol>
+      <ol className="trace-list list-decimal pl-[17px] mx-0 my-[7px]">{intent.trace.map(t=><li key={t}>{t}</li>)}</ol>
       {intent.proposal&&<div className="stack">
         <code>{intent.proposal.nodeId} / {intent.proposal.action} / {intent.proposal.value}</code>
         <div className="button-row"><button disabled={!!decision} className="small-btn primary" onClick={()=>{proposal(intent.proposal!,true);setDecision(l('approve'));}}>{l('approve')}</button>
@@ -418,13 +418,13 @@ export function Inspector({mobileClose}:{mobileClose:()=>void}) {
   const set=useApp(s=>s.set);
   const sim=useApp(s=>s.sim);
   const node=sim.nodes.find(n=>n.id===useApp.getState().selectedNode);
-  return <aside id="inspector-sidebar" className="inspector" aria-label={l('inspector')}>
-    <div className="side-tabs">
+  return <aside id="inspector-sidebar" className="inspector h-full min-w-0 flex flex-col" aria-label={l('inspector')}>
+    <div className="side-tabs flex gap-[5px] min-h-[43px] items-center px-3 py-0">
       {([['component',Cpu],['controls',CircleGauge],['maintenance',Beaker],['agent',Sparkles]] as const).map(([key,Icon])=>
         <button key={key} title={l(key)} aria-label={l(key)} aria-pressed={tab===key} className={tab===key?'active':''} onClick={()=>set('inspectTab',key)}><Icon size={17}/></button>)}
       <button title={l('close')} aria-label={l('close')} className="drawer-close icon-btn" onClick={mobileClose}><X size={17}/></button>
     </div>
     {tab==='component'?<ComponentPanel/>:tab==='controls'?<ControlsPanel/>:tab==='maintenance'?<MaintenancePanel/>:<AgentPanel/>}
-    <div className="inspector-footer"><span><i className="status-dot"/>{l('simulated')}</span><span>{fixed(power(sim,node))} W</span></div>
+    <div className="inspector-footer flex items-center justify-between mt-auto px-3 py-[7px]"><span><i className="status-dot"/>{l('simulated')}</span><span>{fixed(power(sim,node))} W</span></div>
   </aside>;
 }

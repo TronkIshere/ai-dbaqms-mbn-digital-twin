@@ -45,25 +45,25 @@ function Chart() {
     ['source','time_s','node_id',metric,unit,'comparison'],
     ...series.map(row=>['SIMULATED',row.at,n.id,row.a,unit,row.b]),
   ]),'text/csv');
-  return <section className="chart-panel" aria-label={l('charts')}>
-    <div className="chart-heading">
+  return <section className="chart-panel h-full grid grid-rows-[auto_minmax(90px,1fr)_auto] px-[13px] pt-[11px] pb-[7px]" aria-label={l('charts')}>
+    <div className="chart-heading flex justify-between items-start gap-[5px]">
       <div>
-        <div className="chart-title"><h2>{label}</h2><span className="data-unit">{unit}</span></div>
-        <div className="chart-key">
-          <span><i className="plot-key solid"/>{n.id}</span>
-          {(metric==='co2Out'||compare)&&<span><i className="plot-key dashed"/>{compare||'CO₂ IN'}</span>}
+        <div className="chart-title flex gap-1.5 items-center"><h2>{label}</h2><span className="data-unit px-1 py-0.5 whitespace-nowrap">{unit}</span></div>
+        <div className="chart-key flex gap-[11px] items-center mx-0 mt-[7px] mb-0.5 whitespace-nowrap">
+          <span><i className="plot-key inline-block w-4 h-0 solid"/>{n.id}</span>
+          {(metric==='co2Out'||compare)&&<span><i className="plot-key inline-block w-4 h-0 dashed"/>{compare||'CO₂ IN'}</span>}
           <span className="current-point">{value!==null?fixed(value,metric==='rate'?4:1)+' '+unit:l('samplePending')}</span>
         </div>
       </div>
-      <div className="chart-controls">
+      <div className="chart-controls flex flex-wrap justify-end gap-1 items-center">
         <select aria-label={l('charts')} value={metric} onChange={e=>setMetric(e.target.value as Metric)}>{(Object.keys(metrics) as Metric[]).map(key=><option key={key} value={key}>{localized(lang,metrics[key][0])}</option>)}</select>
         <select aria-label={l('compare')} value={compare} onChange={e=>setCompare(e.target.value)}><option value="">{l('compare')}</option>{sim.nodes.filter(node=>node.id!==n.id).map(node=><option key={node.id} value={node.id}>{node.id}</option>)}</select>
         <select aria-label={l('timeWindow')} value={range} onChange={e=>setRange(Number(e.target.value))}><option value={1}>1 h</option><option value={6}>6 h</option><option value={12}>12 h</option><option value={24}>24 h</option><option value={168}>7 d</option></select>
         <button className="small-btn icon-btn" title={l('export')} aria-label={l('export')+' CSV'} onClick={exportSeries}><Download size={15}/></button>
       </div>
     </div>
-    <div className="plot">
-      {series.length<2||series.every(row=>row.a===null)?<p className="empty-chart">{l('noSamples')}</p>:
+    <div className="plot min-w-0 min-h-20 relative">
+      {series.length<2||series.every(row=>row.a===null)?<p className="empty-chart grid place-items-center h-full">{l('noSamples')}</p>:
       <ResponsiveContainer width="100%" height="100%" minWidth={1}>
         <ComposedChart data={series} margin={{top:13,right:12,bottom:0,left:-12}}>
           <defs><linearGradient id="chart-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#73beb1" stopOpacity={.27}/><stop offset="100%" stopColor="#73beb1" stopOpacity=".025"/></linearGradient></defs>
@@ -81,7 +81,7 @@ function Chart() {
         </ComposedChart>
       </ResponsiveContainer>}
     </div>
-    <div className="chart-caption"><span>{l('dataTrace')} · SIMULATED</span><span>{hold?l('paused'):l('running')} · {series.length} {lang==='vi'?'mốc':'points'}</span></div>
+    <div className="chart-caption flex justify-between pt-[5px]"><span>{l('dataTrace')} · SIMULATED</span><span>{hold?l('paused'):l('running')} · {series.length} {lang==='vi'?'mốc':'points'}</span></div>
   </section>;
 }
 function HubTimeline() {
@@ -98,26 +98,26 @@ function HubTimeline() {
   const next=nodes.filter(n=>n.active)[(h.cursor+1)%Math.max(1,nodes.filter(n=>n.active).length)];
   const progress=h.duration?100*(h.duration-h.remaining)/h.duration:0;
   const target=nodes.some(n=>n.id===id)?id:nodes[0]?.id??'';
-  return <section className="telemetry-content">
+  return <section className="telemetry-content px-[13px] py-2.5 min-h-full overflow-auto">
     <div className="data-heading"><h2>{l('hub')}</h2><select aria-label="Measurement Hub" value={hubIndex} onChange={e=>choose(Number(e.target.value))}>{sim.hubs.map((_,i)=><option key={i} value={i}>HUB-{String(i+1).padStart(2,'0')}</option>)}</select>
       <label className="check"><input type="checkbox" checked={h.manual} onChange={()=>setManual(hubIndex)}/>{l('manual')}</label>
       <select aria-label={l('selectNode')} value={target} onChange={e=>setId(e.target.value)}>{nodes.map(n=><option key={n.id}>{n.id}</option>)}</select>
       <button className="small-btn primary" disabled={!target} onClick={()=>setManual(hubIndex,target)}>{l('requestSample')}</button>
     </div>
-    <div className="phase-row" aria-label={l('phase')}>{phases.filter(p=>p!=='ERROR'||h.phase==='ERROR').map(p=><span className={p===h.phase?'current':''} key={p}>{p}</span>)}</div>
-    <div className="phase-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}><i style={{width:progress+'%'}}/></div>
-    <div className="reading-grid">
+    <div className="phase-row flex gap-1 flex-wrap mx-0 my-1.5" aria-label={l('phase')}>{phases.filter(p=>p!=='ERROR'||h.phase==='ERROR').map(p=><span className={p===h.phase?'current':''} key={p}>{p}</span>)}</div>
+    <div className="phase-progress h-1 mx-0 mt-1.5 mb-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}><i style={{width:progress+'%'}}/></div>
+    <div className="reading-grid grid grid-cols-3 gap-[5px] mx-0 my-[5px]">
       <span>{l('selectNode')}<b>{h.selected??'—'}</b></span><span>{l('valvePosition')}<b>{selected?valveAt(sim,selected):'CLOSED'}</b></span>
       <span>{l('duration')}<b>{h.lastCycle??'—'} s</b></span><span>{l('next')}<b>{next?.id??'—'}</b></span>
       <span>Q / t<b>{fixed(sampleFlowFor(sim),2)} L/min · {h.remaining} s</b></span><span>{l('latest')}<b>{previous?.id??'—'}</b></span>
     </div>
-    <div className="reading-grid levels">
+    <div className="reading-grid grid grid-cols-3 gap-[5px] mx-0 my-[5px] levels">
       <span>CO₂ IN ideal<b>{fixed(previous?.idealIn)} ppm</b></span><span>CO₂ OUT observed<b>{fixed(previous?.observedOut)} ppm</b></span>
       <span>CO₂ OUT corrected<b>{fixed(previous?.correctedOut)} ppm</b></span><span>ΔCO₂ ± U<b>{fixed(previous?.delta)} ± {fixed(previous?.uncertainty)} ppm</b></span>
       <span>R CO₂<b>{previous?previous.reportedRate===null?'NQ':fixed(previous.reportedRate,4)+' g/h':'—'}</b></span>
       <span>O₂ (v/v)<b>{previous?previous.oxygen===null?'NQ':fixed(previous.oxygen,3)+'%':'—'}</b></span>
     </div>
-    {previous&&<p className="tiny-heading">{previous.flags.join(' · ')||'VALID'} · {previous.cal}</p>}
+    {previous&&<p className="tiny-heading flex items-center gap-1.5 uppercase">{previous.flags.join(' · ')||'VALID'} · {previous.cal}</p>}
   </section>;
 }
 const eventTypes=['scenario','phase','measurement','maintenance','configuration','alert','recovery','command','telemetry'] as const;
@@ -126,7 +126,7 @@ function EventPanel() {
   const sim=useApp(s=>s.sim);
   const [type,setType]=useState<EventKind|'all'>('all');
   const events=type==='all'?sim.events:sim.events.filter(e=>e.kind===type);
-  return <section className="telemetry-content">
+  return <section className="telemetry-content px-[13px] py-2.5 min-h-full overflow-auto">
     <div className="data-heading"><h2>{l('events')}</h2>
       <select aria-label={l('events')} value={type} onChange={e=>setType(e.target.value as EventKind|'all')}><option value="all">{l('allEvents')}</option>{eventTypes.map(k=><option key={k}>{k}</option>)}</select>
       <button className="small-btn" onClick={()=>download('events.json',{source:'SIMULATED',events})}><Download size={14}/>{l('historyExport')}</button>
@@ -137,7 +137,7 @@ function EventPanel() {
 }
 function Json({value}:{value:unknown}) {
   const lines=(JSON.stringify(value,null,2)??'null').split('\n');
-  return <pre className="json">{lines.map((line,i)=>{
+  return <pre className="json overflow-auto p-2.5 max-h-68">{lines.map((line,i)=>{
     const key=line.match(/^(\s*)("[^"]+")(:.*)$/);
     return <div key={i}>{key?<>{key[1]}<b>{key[2]}</b>{key[3]}</>:line}</div>;
   })}</pre>;
@@ -161,7 +161,7 @@ function Api() {
     catch{download('mock-'+kind+'.json',raw);}
   };
   const curl='curl -X '+result.method+' "https://simulated.invalid'+result.route+'" -H "X-Source: SIMULATED"'+(result.method==='POST'?" -d '"+JSON.stringify(result.request).replace(/'/g,"'\\''")+"'":'');
-  return <section className="telemetry-content">
+  return <section className="telemetry-content px-[13px] py-2.5 min-h-full overflow-auto">
     <div className="data-heading"><h2>{l('apiLabel')}</h2>
       <select aria-label={l('endpoint')} value={kind} onChange={e=>{setKind(e.target.value as Endpoint);setFrozen(null);setRequest('');}}>{endpoints.map(k=><option key={k}>{k}</option>)}</select>
       <select aria-label={l('events')} value={event} onChange={e=>{setEvent(e.target.value);setFrozen(null);}}><option value="">{l('now')}</option>{s.events.slice(0,35).map(e=><option value={e.id} key={e.id}>{e.id} {e.code}</option>)}</select>
@@ -172,7 +172,7 @@ function Api() {
       }}><Repeat2 size={13}/>{l('replay')}</button>
       <button className="small-btn" onClick={()=>setFrozen(null)}>{l('now')}</button>
     </div>
-    <div className="api-route"><b>{result.method}</b><code>{result.route}</code><span className={result.status>=400?'error':'success'}>{result.status}</span><small>{result.contract} · {result.duration_ms} ms · {result.requestId} · {result.timestamp}</small></div>
+    <div className="api-route flex gap-[5px] items-center flex-wrap p-1.5 mb-[7px]"><b>{result.method}</b><code>{result.route}</code><span className={result.status>=400?'error':'success'}>{result.status}</span><small>{result.contract} · {result.duration_ms} ms · {result.requestId} · {result.timestamp}</small></div>
     <div className="data-heading">
       <nav className="segmented">{(['request','response','schema','headers','curl'] as const).map(key=><button key={key} className={tab===key?'active':''} onClick={()=>setTab(key)}>{l(key)}</button>)}</nav>
       <button className="small-btn" onClick={copy}>{copied?'✓ JSON':l('copy')}</button>
@@ -195,14 +195,14 @@ function Alerts() {
   const alerts=s.alerts.filter(a=>!active||!a.recovered);
   const describe=(rule:string)=>ruleInfo[rule]?.[lang==='vi'?0:1]??rule;
   const response=(rule:string)=>ruleInfo[rule]?.[lang==='vi'?2:3]??'—';
-  return <section className="telemetry-content">
+  return <section className="telemetry-content px-[13px] py-2.5 min-h-full overflow-auto">
     <div className="data-heading"><h2>{l('alerts')}</h2>
       <button className="small-btn" aria-pressed={rules} onClick={()=>setRules(!rules)}>{l('ruleInspect')}</button>
       <button className="small-btn" aria-pressed={preview} onClick={()=>setPreview(!preview)}>{l('notification')}</button>
       <label className="check"><input type="checkbox" checked={active} onChange={e=>setActive(e.target.checked)}/>{l('now')}</label>
     </div>
-    {preview&&<div className="notification-preview"><Bell size={18}/><span><b>AI-DBAQMS-MBN · {l('simulated')}</b><small>{alerts[0]?alerts[0].nodeId+' · '+describe(alerts[0].rule):l('noEvents')}</small></span></div>}
-    {rules&&<div className="rule-grid">{checks(s).filter(c=>c.nodeId===owner||c.nodeId==='LOCAL').map(c=><div key={c.rule+c.nodeId}>
+    {preview&&<div className="notification-preview flex items-center gap-2 p-[7px] mb-1.5"><Bell size={18}/><span><b>AI-DBAQMS-MBN · {l('simulated')}</b><small>{alerts[0]?alerts[0].nodeId+' · '+describe(alerts[0].rule):l('noEvents')}</small></span></div>}
+    {rules&&<div className="rule-grid grid grid-cols-3 gap-[5px] mb-1.5">{checks(s).filter(c=>c.nodeId===owner||c.nodeId==='LOCAL').map(c=><div key={c.rule+c.nodeId}>
       <span className={c.trip?'error':'success'}>{c.rule} · {c.trip?'TRIGGER':'CLEAR'}</span><b>{describe(c.rule)}</b><small>{c.value} · Δt {c.delay}s · {response(c.rule)}</small>
     </div>)}</div>}
     {!alerts.length&&<p className="muted">{l('noEvents')}</p>}
@@ -219,19 +219,19 @@ function Budget() {
   const l=useLabels();
   const s=useApp(a=>a.sim);
   const out=bom(s.parts,s.nodes.length,s.hubs.length,s.pmEnabled);
-  return <section className="telemetry-content">
+  return <section className="telemetry-content px-[13px] py-2.5 min-h-full overflow-auto">
     <div className="data-heading"><h2>{l('bom')}</h2>
       <button className="small-btn" onClick={()=>download('bom.csv',csv([[l('subsystem'),l('name'),l('quantity'),l('unitCost'),l('subtotal')],...out.rows.map(r=>[r.group,r.item.name,r.quantity,r.item.cost,r.subtotal])]),'text/csv')}><Download size={13}/>CSV</button>
       <button className="small-btn" onClick={()=>download('hardware-config.json',{source:'SIMULATED',parts:s.parts,nodes:s.nodes.length,hubs:s.hubs.length,pmEnabled:s.pmEnabled,estimate_vnd:out.total})}>JSON</button>
     </div>
-    <div className="reading-grid">
+    <div className="reading-grid grid grid-cols-3 gap-[5px] mx-0 my-[5px]">
       <span>{l('total')}<b>{currency(out.total)}</b></span><span>{l('remaining')}<b>{currency(budget-out.total)}</b></span>
       <span>Bio-Node / 1<b>{currency(out.perNode)}</b></span><span>{l('shared')}<b>{currency(out.shared)}</b></span>
       <span>{l('dedicated')}<b>{currency(out.dedicated)}</b></span>
       <span>PM / HEPA<b>{currency(out.groupTotals.PM??0)}</b></span>
     </div>
     <p className="muted">{l('budgetNote')}</p>
-    <table className="bom-table"><thead><tr><th>{l('name')}</th><th>{l('subsystem')}</th><th>{l('quantity')}</th><th>{l('unitCost')}</th><th>{l('subtotal')}</th></tr></thead>
+    <table className="bom-table border-collapse w-full mx-0 my-[7px]"><thead><tr><th>{l('name')}</th><th>{l('subsystem')}</th><th>{l('quantity')}</th><th>{l('unitCost')}</th><th>{l('subtotal')}</th></tr></thead>
       <tbody>{out.rows.map(r=><tr key={r.item.id}><td>{r.item.name}{r.optional?' ◇':''}</td><td>{r.group}</td><td>{r.quantity}</td><td>{currency(r.item.cost)}</td><td>{currency(r.subtotal)}</td></tr>)}</tbody>
     </table>
   </section>;
@@ -243,15 +243,15 @@ export function Telemetry() {
   const toggle=useApp(a=>a.timeline);
   const set=useApp(a=>a.set);
   const active=s.alerts.filter(a=>!a.recovered&&a.severity!=='info').length;
-  return <section className={'telemetry '+(!toggle?'telemetry-closed':'')} aria-label={l('charts')}>
-    <div className="telemetry-tabs">
+  return <section className={'telemetry flex flex-col overflow-hidden min-h-0 '+(!toggle?'telemetry-closed':'')} aria-label={l('charts')}>
+    <div className="telemetry-tabs h-[39px] min-h-[39px] flex items-stretch overflow-auto px-2.5 py-0 gap-px">
       {([['charts',Activity],['hub',Radio],['events',Clock3],['api',Code2],['alerts',Bell],['bom',Receipt]] as const).map(([key,Icon])=>
         <button key={key} onClick={()=>{set('bottomTab',key);set('timeline',true);}} aria-pressed={tab===key&&toggle} className={tab===key&&toggle?'active':''}>
           <Icon size={15}/><span>{l(key)}</span>{key==='alerts'&&active>0&&<i>{active}</i>}
         </button>)}
-      <div className="telemetry-status">{tab==='charts'&&<><ListChecks size={13}/><span>{Math.round(ambientCO2(s))} ppm</span></>}</div>
+      <div className="telemetry-status flex-1 flex items-center gap-[5px] min-w-[9px] justify-end whitespace-nowrap">{tab==='charts'&&<><ListChecks size={13}/><span>{Math.round(ambientCO2(s))} ppm</span></>}</div>
       <button className="icon-btn" onClick={()=>set('timeline',!toggle)} aria-expanded={toggle} aria-label={toggle?l('hide'):l('expand')}>{toggle?<ChevronDown size={17}/>:<ChevronUp size={17}/>}</button>
     </div>
-    {toggle&&<div className="telemetry-body">{tab==='charts'?<Chart/>:tab==='hub'?<HubTimeline/>:tab==='events'?<EventPanel/>:tab==='api'?<Api/>:tab==='alerts'?<Alerts/>:<Budget/>}</div>}
+    {toggle&&<div className="telemetry-body h-full flex-1 min-h-0">{tab==='charts'?<Chart/>:tab==='hub'?<HubTimeline/>:tab==='events'?<EventPanel/>:tab==='api'?<Api/>:tab==='alerts'?<Alerts/>:<Budget/>}</div>}
   </section>;
 }

@@ -10,11 +10,15 @@ test('picks culture through the vessel wall, moves it, and returns it to the vie
   const secondNode=viewport.getByRole('button',{name:'BN-003',exact:true});
   await expect(firstNode).toBeVisible();
   await viewport.press('1');
-  await expect.poll(async()=>{
-    const first=await firstNode.boundingBox();
-    const second=await secondNode.boundingBox();
-    return Math.abs(first!.y+first!.height/2-second!.y-second!.height/2);
-  }).toBeLessThan(2);
+  await expect(page.locator('.camera-pick select')).toHaveValue('front');
+
+  // The camera command is accepted before WebGL projects the labels in the new view.
+  const frontLabels=firstNode.or(secondNode);
+  await expect.poll(()=>frontLabels.evaluateAll(labels=>{
+    const [first,second]=labels.map(label=>label.getBoundingClientRect());
+    if(labels.length!==2||!first.height||!second.height) return Infinity;
+    return Math.abs((first.y+first.height/2)-(second.y+second.height/2));
+  }),{timeout:15_000,message:'3D labels align in the rendered front view'}).toBeLessThan(2);
 
   const first=(await firstNode.boundingBox())!;
   const second=(await secondNode.boundingBox())!;
