@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, ArrowDownUp, ArrowLeft, ArrowUpRight, Beaker, CircleGauge, Cpu, Focus, Scan, Sparkles, X } from 'lucide-react';
-import { hubParts, nodeParts, parts, pmParts } from '../scene/parts';
+import { installedParts, partDescription, parts } from '../scene/parts';
 import { partRoutes, routeStyles } from '../scene/routes';
 import { choices, compatibility, selected } from '../domain/hardware';
 import { keys, localized, PARAMETERS, type Lang, type Parameter, type Pair } from '../domain/config';
 import { assessment, parseIntent, type Intent } from '../domain/contracts';
-import { activeAlerts, ambientCO2, biologyScore, density, flowFor, hasFault, lightFor, maintenance, particleFilter, phaseOf, power, primaryExhaust, sampleFlowFor, summary, valveAt, type Action, type Gas, type Hub, type Node, type Simulation } from '../domain/simulation';
+import { ambientReading, observe } from '../domain/observations';
+import { actuated, activeAlerts, ambientCO2, AMBIENT_SOURCE, biologyScore, channels, channelState, density, flowFor, hasFault, lightFor, hubId, maintenance, particleFilter, phaseOf, power, primaryExhaust, profileOf, sampleFlowFor, summary, valveAt, type Action, type Gas, type Hub, type Node, type Simulation } from '../domain/simulation';
+import { EnvironmentPanel, ManualEntry, ObservationList, ProfileNotes } from './HardwareProfile';
 import { assemblyComponent, useApp } from './store';
-import { currency, fixed, useLabels, type Label } from './ui';
+import { availabilityText, currency, fixed, observationText, useLabels, type Label } from './ui';
 import './part-inspection.css';
 
 const actionLabels:Record<Action,Label>={
@@ -104,7 +106,7 @@ function partReadouts(id:string,sim:Simulation,l:ReturnType<typeof useLabels>,la
     case 'co2in': case 'co2out':
       return [
         value(localized(lang,['Số đọc thô của phiên gần nhất','Latest session raw reading']),id==='co2in'?read?.observedIn:read?.observedOut,'ppm',0),
-        [l('measurementQuality'),read?(read.reportedRate===null?'NQ':'VALID'):l('samplePending')],
+        [l('measurementQuality'),read?(read.quantified?'VALID':'NQ'):l('samplePending')],
       ];
     case 'o2':
       return [value(l('latest'),read?.oxygen,'% vol',2),
@@ -120,6 +122,44 @@ function partReadouts(id:string,sim:Simulation,l:ReturnType<typeof useLabels>,la
       return [];
   }
 }
+
+/** Readouts of a profile with fewer sensors: installed sensors, manual records and Hub sessions only. */
+function compactReadouts(id:string,sim:Simulation,l:ReturnType<typeof useLabels>,lang:Lang,node?:Node,hub?:Hub):Readout[] {
+  const seen=(label:string,key:Parameters<typeof observe>[2],unit:string,digits:number):Readout[]=>node?[[label,observationText(observe(sim,node,key),lang,unit,digits)]]:[];
+  const ph=seen('pH','ph','',2),od=node?.blank?[]:seen('OD','od','',2);
+  const flow=seen(l('flowRate'),'flow','L/min',2);
+  const drive:Readout[]=node?.blank?[[localized(lang,['Điều khiển từ Hub','Hub drive']),localized(lang,actuated(sim,node)?['Đang cấp','Active']:['Mất điều khiển','Lost'])]]:[];
+  const last=hub&&sim.sessions[0];
+  const from:Readout[]=last?[[localized(lang,['Nguồn của phiên gần nhất','Latest session source']),last.sourceId]]:[];
+  switch(id) {
+    case 'vessel':return [...seen(l('vesselVolume'),'volume','L',2),...flow];
+    case 'liquid':return [...(node?.batch?[[localized(lang,['Mẻ nuôi','Culture batch']),node.batch] as Readout]:[]),...ph,...od];
+    case 'liquidPort':return [...ph,...od];
+    case 'intake':case 'diffuser':case 'check':return flow;
+    case 'pump':return [...flow,...drive];
+    case 'led':return node?.blank?drive:seen(localized(lang,PARAMETERS.light.label),'light','lx',0);
+    case 'light':return seen(localized(lang,PARAMETERS.light.label),'light','lx',0);
+    case 'temperature':return seen(localized(lang,PARAMETERS.waterTemp.label),'waterTemp','°C',1);
+    case 'controlLink':return drive;
+    case 'driver':return drive;
+    case 'exhaust':return node?[[l('status'),localized(lang,['Luôn thông','Always open'])]]:[];
+    case 'sampleLine':return node?[[l('valvePosition'),channelState(sim,node.hub,node.id)]]:[];
+    case 'valve':return hub?channels(sim,sim.hubs.indexOf(hub)).map(c=>[c.id+' · '+c.source,channelState(sim,sim.hubs.indexOf(hub),c.source)]):[];
+    case 'chamber':case 'trap':case 'sensorFilter':return hub?[[l('phase'),hub.phase],[l('selectNode'),hub.selected??'—']]:[];
+    case 'samplePump':return hub?[[l('phase'),hub.phase],[localized(lang,['Lưu lượng cấu hình','Configured sample flow']),fixed(sampleFlowFor(sim),2),'L/min']]:[];
+    case 'hubCO2':return last?[...from,['CO₂',fixed(last.co2,0),last.co2===null?undefined:'ppm'],[l('measurementQuality'),last.validity]]:[];
+    case 'hubTRH':return last?[...from,[localized(lang,['Nhiệt độ tại buồng','Chamber temperature']),fixed(last.gasTemp),'°C'],[localized(lang,['Độ ẩm tại buồng','Chamber humidity']),fixed(last.gasHumidity),'%']]:[];
+    case 'ambientIntake': {
+      const a=ambientReading(sim);
+      return [[l('valvePosition'),channelState(sim,0,AMBIENT_SOURCE)],['CO₂',fixed(a.session?.co2,0),a.session?'ppm':undefined],[l('status'),localized(lang,availabilityText[a.status])]];
+    }
+    default:return [];
+  }
+}
+const biologyText:Record<string,Pair>={REVIEW:['Cần kiểm tra','Review'],INSUFFICIENT:['Chưa đủ dữ liệu','Insufficient data'],
+  NO_CONTRARY_EVIDENCE:['Chưa thấy bất thường','No contrary evidence'],NOT_APPLICABLE:['Không áp dụng','Not applicable']};
+/** Slots whose catalog entry matches the approved part. Other compact parts have no fixed model yet. */
+const knownCompactParts=['mcu','co2','ambient','temperature','light','buck'];
 
 function ComponentPanel() {
   const sim=useApp(s=>s.sim);
@@ -140,30 +180,33 @@ function ComponentPanel() {
     if (scroller.current) scroller.current.scrollTop=0;
   },[owner,component]);
   const spec=parts[component]??parts.overview;
-  const installed=spec.slot?selected(sim.parts,spec.slot):undefined;
+  const compact=!!profileOf(sim).layout;
+  const installed=spec.slot&&(!compact||knownCompactParts.includes(spec.slot))?selected(sim.parts,spec.slot):undefined;
   const [option,setOption]=useState<string|null>(null);
   const node=sim.nodes.find(n=>n.id===owner);
   const hub=owner.startsWith('HUB-')?sim.hubs[Number(owner.slice(4))-1]:undefined;
   const data=owner==='PM'?particleFilter(sim):undefined;
   const read=node?sim.measurements[node.id]:hub?.previous??undefined;
   const overview=assemblyComponent(owner);
-  const inspectable=node?nodeParts:hub?hubParts:pmParts;
+  const inspectable=installedParts(sim,owner);
   const inspecting=inspectable.includes(component);
-  const routes=partRoutes(owner,component);
+  const routes=partRoutes(owner,component,sim.hardwareProfile,node?.blank);
+  const report=compact&&node?assessment(sim,node.id,lang):null;
   const displayName=partName(component,lang,node?.blank);
   const role=component==='liquid'
     ?localized(lang,node?.blank
       ?['Dịch không cấy tảo để đối chiếu ảnh hưởng của môi trường nuôi lên phép đo khí.','Uninoculated medium controls for the medium’s effect on gas readings.']
       :['Môi trường nuôi chứa vi tảo Chlorella vulgaris. Tảo có thể sử dụng CO₂ cho quang hợp khi được chiếu sáng.','The culture medium contains the microalga Chlorella vulgaris, which can use CO₂ in photosynthesis under light.'])
-    :localized(lang,(hub?hubRoles[component]:owner==='PM'&&component==='exhaust'?filterExhaust:undefined)??spec.description);
-  const readouts=inspecting?partReadouts(component,sim,l,lang,node,hub,read):[];
+    :localized(lang,(hub&&!(compact&&component==='mcu')?hubRoles[component]:owner==='PM'&&component==='exhaust'?filterExhaust:undefined)??partDescription(component,sim.hardwareProfile,owner)??spec.description);
+  const readouts=!inspecting?[]:compact?compactReadouts(component,sim,l,lang,node,hub):partReadouts(component,sim,l,lang,node,hub,read);
   const cause=node?activeAlerts(sim).filter(a=>a.nodeId===node.id):[];
   const score=node?biologyScore(sim,node):null;
   const hardwareFault=cause.some(a=>a.rule.startsWith('HW'));
   const offline=node&&((node.id==='BN-001'&&hasFault(sim,'offline',node.id))||(node.hub===0&&hasFault(sim,'shared','0')));
   const chosen=option&&spec.slot&&choices(spec.slot).some(h=>h.id===option)?option:installed?.id;
   const dry=particleFilter(sim);
-  const results=compatibility(sim.parts,sim.settings.flow,sim.settings.sampleFlow,sim.pmEnabled?dry.flow:0,ambientCO2(sim),read?.oxygen?Math.abs(read.oxygen-sim.settings.oxygen):0);
+  // The profile fixes one CO₂ sensor and no O₂ or analog pH, so those checks have nothing to compare.
+  const results=compact?[]:compatibility(sim.parts,sim.settings.flow,sim.settings.sampleFlow,sim.pmEnabled?dry.flow:0,ambientCO2(sim),read?.oxygen?Math.abs(read.oxygen-sim.settings.oxygen):0);
   return <div className="property-panel flex-1 min-h-0" ref={scroller}>
     <div className="side-title px-[15px] pt-4.5 pb-[11px]">
       <div className="property-id flex items-center gap-2 flex-wrap"><h2>{owner==='PM'?'PM / HEPA':owner}</h2><span className="device-tag px-[5px] py-[3px] max-w-full">{node?(node.blank?l('blank'):l('algae')):hub?l('sharedHub'):l('optional')}</span></div>
@@ -176,10 +219,10 @@ function ComponentPanel() {
           }}>
             {sim.nodes.map(n=><option key={n.id} value={n.id}>{n.id} · {n.blank?l('blank'):l('algae')}</option>)}
             {sim.hubs.map((_,index)=>{
-              const id='HUB-'+String(index+1).padStart(2,'0');
+              const id=hubId(index);
               return <option key={id} value={id}>{id} · {l('sharedHub')}</option>;
             })}
-            <option value="PM">PM / HEPA · {l('dryBranch')}</option>
+            {installedParts(sim,'PM').length>0&&<option value="PM">PM / HEPA · {l('dryBranch')}</option>}
           </select>
         </label>
         <label className="part-picker">{localized(lang,['Chọn bộ phận','Choose part'])}
@@ -223,19 +266,20 @@ function ComponentPanel() {
       </div>}
       {!inspecting&&node&&<>
         <div className="status-board overflow-hidden mb-3">
-          <StatusLine label={l('hardwareHealth')} value={offline?l('offline'):hardwareFault?l('alerts'):node.active?l('online'):l('standby')} tone={offline||hardwareFault?'fault':''}/>
-          <StatusLine label={l('nodeHealth')} value={score!==null&&score<60?l('alerts'):localized(lang,growth[phaseOf(sim,node)])} tone={score!==null&&score<60?'fault':node.blank?'neutral':''}/>
-          <StatusLine label={l('measurementQuality')} value={read?read.reportedRate===null?'NQ':'VALID':l('samplePending')} tone={read&&read.reportedRate!==null?'':'neutral'}/>
+          <StatusLine label={l('hardwareHealth')} value={compact&&node.blank?localized(lang,actuated(sim,node)?['Hub điều khiển','Driven by Hub']:['Mất điều khiển','Drive lost']):offline?l('offline'):hardwareFault?l('alerts'):node.active?l('online'):l('standby')} tone={offline||hardwareFault?'fault':''}/>
+          {report?<StatusLine label={l('nodeHealth')} value={report.biological_health?localized(lang,biologyText[report.biological_health]):l('offline')} tone={report.biological_health==='REVIEW'?'fault':'neutral'}/>:<StatusLine label={l('nodeHealth')} value={score!==null&&score<60?l('alerts'):localized(lang,growth[phaseOf(sim,node)])} tone={score!==null&&score<60?'fault':node.blank?'neutral':''}/>}
+          <StatusLine label={l('measurementQuality')} value={read?read.quantified?'VALID':'NQ':l('samplePending')} tone={read?.quantified?'':'neutral'}/>
         </div>
         <h3 className="tiny-heading flex items-center gap-1.5 uppercase"><Activity size={14}/>{l('now')}</h3>
-        <div className="detail-stats grid grid-cols-2 gap-[5px] mx-0 mt-[7px] mb-2.5">
+        {compact?<><ObservationList sim={sim} node={node}/><ManualEntry sim={sim} node={node} key={node.id}/></>:<div className="detail-stats grid grid-cols-2 gap-[5px] mx-0 mt-[7px] mb-2.5">
           <Stat label={l('vesselVolume')} value={fixed(node.volume,2)} unit="L"/>
           <Stat label={l('flowRate')} value={fixed(flowFor(sim,node),2)} unit="L/min"/>
           <Stat label={l('bioDensity')} value={fixed(node.blank?0:density(node),2)} unit="g/L"/>
           <Stat label="pH" value={fixed(node.ph,2)} unit="pH"/>
-        </div>
+        </div>}
       </>}
-      {!inspecting&&hub&&<div className="status-board overflow-hidden mb-3"><StatusLine label={l('phase')} value={hub.phase} /><StatusLine label={l('selectNode')} value={hub.selected??'—'}/><StatusLine label={l('quality')} value={read?read.reportedRate===null?'NQ':'VALID':'—'}/></div>}
+      {!inspecting&&hub&&<div className="status-board overflow-hidden mb-3"><StatusLine label={l('phase')} value={hub.phase} /><StatusLine label={l('selectNode')} value={hub.selected??'—'}/><StatusLine label={l('measurementQuality')} value={read?read.quantified?'VALID':'NQ':'—'}/></div>}
+      {!inspecting&&hub&&compact&&<><EnvironmentPanel sim={sim}/><ProfileNotes sim={sim} lang={lang}/></>}
       {!inspecting&&data&&<div className="detail-stats grid grid-cols-2 gap-[5px] mx-0 mt-[7px] mb-2.5">
         <Stat label="PM₂.₅ IN" value={fixed(data.inletPM25)} unit="µg/m³"/><Stat label="PM₂.₅ OUT" value={fixed(data.outletPM25)} unit="µg/m³"/>
         <Stat label="CADR" value={fixed(data.cadr)} unit="m³/h"/><Stat label="ΔP" value={fixed(data.drop)} unit="Pa"/>
@@ -259,13 +303,13 @@ function ComponentPanel() {
             {(installed.range||installed.size)&&<><dt>{l('range')}</dt><dd>{[installed.range,installed.size].filter(Boolean).join(' · ')}</dd></>}
             {(installed.maxW??installed.watts)!==undefined&&<><dt>{localized(lang,['Công suất danh định','Rated power'])}</dt><dd>{installed.maxW??installed.watts} W</dd></>}
             {installed.maxFlow!==undefined&&<><dt>{localized(lang,['Lưu lượng tối đa','Maximum flow'])}</dt><dd>{installed.maxFlow} {owner==='PM'?'m³/h':'L/min'}</dd></>}
-            <dt>{l('cost')}</dt><dd>{currency(installed.cost)}</dd>
+            {!compact&&<><dt>{l('cost')}</dt><dd>{currency(installed.cost)}</dd></>}
           </>}
         </dl>
         {installed?.URL&&<a className="datasheet-link inline-flex gap-1 items-center underline mt-[5px]" target="_blank" rel="noreferrer" href={installed.URL}>{l('datasheet')}<ArrowUpRight size={13}/></a>}
         {installed?.special&&<p className="muted">{installed.special}</p>}
       </section>
-      {spec.slot&&choices(spec.slot).length>1&&<section className="property-section">
+      {!compact&&spec.slot&&choices(spec.slot).length>1&&<section className="property-section">
         <h3>{l('replace')}</h3>
         <div className="stack">
           <select aria-label={l('replace')} value={chosen} onChange={e=>setOption(e.target.value)}>
@@ -278,9 +322,9 @@ function ComponentPanel() {
       </section>}
       {results.length>0&&component!=='overview'&&<section className="property-section"><h3>{l('compatibility')}</h3><ul className="plain-list mx-0 my-1.5 pl-[15px] list-disc">{results.map(key=><li key={key}>{localized(lang,warnings[key])}</li>)}</ul></section>}
       {node&&<section className="property-section">
-        <h3>{l('assignment')}</h3>
+        <h3>{profileOf(sim).maxHubs>1?l('assignment'):l('status')}</h3>
         <div className="stack">
-          <select aria-label={l('assignment')} value={node.hub} onChange={e=>resize('assign',node.id,Number(e.target.value))}>{sim.hubs.map((_,i)=><option key={i} value={i}>HUB-{String(i+1).padStart(2,'0')}</option>)}</select>
+          {profileOf(sim).maxHubs>1&&<select aria-label={l('assignment')} value={node.hub} onChange={e=>resize('assign',node.id,Number(e.target.value))}>{sim.hubs.map((_,i)=><option key={i} value={i}>{hubId(i)}</option>)}</select>}
           <button className="small-btn" onClick={()=>resize('toggle',node.id)}>{l('standbyToggle')}</button>
         </div>
       </section>}
@@ -312,17 +356,24 @@ function ControlsPanel() {
   const [adv,setAdv]=useState(false);
   const sim=useApp(s=>s.sim);
   const switchSystem=useApp(s=>s.switchSystem);
-  const [group,setGroup]=useState<typeof groups[number]>('air');
+  const [picked,setGroup]=useState<typeof groups[number]>('air');
+  const lang=useApp(s=>s.lang);
+  const {parts:kit,layout}=profileOf(sim);
+  const offered=groups.filter(key=>key!=='pm'||kit.pm.length);
+  const group=offered.includes(picked)?picked:'air';
+  // Inputs of hardware the profile does not have would change nothing the operator can observe.
+  const hidden:Parameter[]=layout?['oxygen','pm25','pm10']:[];
   return <div className="side-content p-3.5 min-h-0 flex-1 property-scroll">
     <h2>{l('controls')}</h2>
-    <nav className="segmented">{groups.map(key=><button key={key} className={key===group?'active':''} onClick={()=>setGroup(key)}>{l(key)}</button>)}</nav>
+    <nav className="segmented">{offered.map(key=><button key={key} className={key===group?'active':''} onClick={()=>setGroup(key)}>{l(key)}</button>)}</nav>
     <label className="check toggle advanced mx-0 my-2"><input type="checkbox" checked={adv} onChange={e=>setAdv(e.target.checked)}/>{l('advanced')}</label>
     {group==='air'&&<div className="property-section compact">
       <label className="check"><input type="checkbox" checked={sim.room} onChange={()=>switchSystem('room')}/>{l('room')}</label>
       {sim.room&&<p className="muted">{l('roomHint')}</p>}
     </div>}
     {group==='pm'&&<label className="check property-section compact"><input type="checkbox" checked={sim.pmEnabled} onChange={()=>switchSystem('pmEnabled')}/>{l('dryBranch')}</label>}
-    {keys.filter(k=>PARAMETERS[k].section===group&&(adv||!PARAMETERS[k].advanced)).map(key=><Value id={key} key={key}/>)}
+    {group==='gas'&&layout&&<p className="muted">{localized(lang,['Thời gian xả, ổn định và lấy mẫu là tham số mô phỏng, cần xác nhận bằng phép thử A→B→A trên phần cứng.','Purge, stabilization and sampling times are simulation parameters. Verify them with an A→B→A test on hardware.'])}</p>}
+    {keys.filter(k=>!hidden.includes(k)&&PARAMETERS[k].section===group&&(adv||!PARAMETERS[k].advanced)).map(key=><Value id={key} key={key}/>)}
   </div>;
 }
 function MaintenancePanel() {
@@ -341,7 +392,7 @@ function MaintenancePanel() {
     <div className="property-section">
       <h3>{n.id} · {n.batch??l('blank')}</h3>
       <label className="field-label">{l('action')}
-        <select aria-label={l('action')} value={action} onChange={e=>setAction(e.target.value as Action)}>{Object.entries(actionLabels).map(([id,key])=><option key={id} value={id}>{l(key)}</option>)}</select>
+        <select aria-label={l('action')} value={action} onChange={e=>setAction(e.target.value as Action)}>{Object.entries(actionLabels).filter(([id])=>id!=='filter'||profileOf(sim).parts.pm.length).map(([id,key])=><option key={id} value={id}>{l(key)}</option>)}</select>
       </label>
       {['water','medium','harvest'].includes(action)&&<label className="field-label">{l('quantity')} (%)<input type="number" min={1} max={100} value={percent} onChange={e=>setPercent(e.target.valueAsNumber||1)}/></label>}
       <button className="small-btn primary" onClick={()=>{act(n.id,action,percent);setLast(l(actionLabels[action]));}}>{l('apply')}</button>
@@ -395,10 +446,12 @@ function AgentPanel() {
       <h3>{localized(lang,kinds[intent.kind])}</h3>
       {intent.kind==='compare'&&intent.ids.map(id=>{
         const node=sim.nodes.find(n=>n.id===id)!;
+        if(profileOf(sim).layout) return <p key={id}>{id} · ΔCO₂ {fixed(sim.measurements[id]?.delta)} ppm · pH {observationText(observe(sim,node,'ph'),lang,'',2)}</p>;
         return <p key={id}>{id} · {fixed(flowFor(sim,node),2)} L/min · {fixed(node.ph,2)} pH · {fixed(density(node),2)} g/L</p>;
       })}
-      {intent.kind==='daily'&&<p>{stats.count} Bio-Node · {stats.valid.length}/{stats.samples.length} VALID · {stats.watt.toFixed(1)} W</p>}
+      {intent.kind==='daily'&&<p>{stats.count} Bio-Node · {stats.valid.length}/{stats.samples.length} VALID{profileOf(sim).layout?'':' · '+stats.watt.toFixed(1)+' W'}</p>}
       {intent.kind==='alerts'&&<p>{activeAlerts(sim).map(a=>a.rule+':'+a.nodeId).slice(0,8).join(' · ')||'—'}</p>}
+      {intent.kind==='health'&&profileOf(sim).layout&&<ul className="plain-list mx-0 my-1.5 pl-[15px] list-disc">{[...report.limitations,...report.rules_not_evaluated.map(r=>r.rule+': '+localized(lang,availabilityText[r.status]))].map(x=><li key={x}>{x}</li>)}</ul>}
       {intent.kind==='health'&&<p>{report.status} · {l('quality')} {report.measurement_quality} · [{report.evidence_ids.join(', ')||'—'}]</p>}
       {intent.kind==='maintenance'&&<p>{report.recommended_actions.map(key=>l(actionLabels[key])).join(' · ')||l('unknownETA')}</p>}
       <ol className="trace-list list-decimal pl-[17px] mx-0 my-[7px]">{intent.trace.map(t=><li key={t}>{t}</li>)}</ol>
@@ -425,6 +478,6 @@ export function Inspector({mobileClose}:{mobileClose:()=>void}) {
       <button title={l('close')} aria-label={l('close')} className="drawer-close icon-btn" onClick={mobileClose}><X size={17}/></button>
     </div>
     {tab==='component'?<ComponentPanel/>:tab==='controls'?<ControlsPanel/>:tab==='maintenance'?<MaintenancePanel/>:<AgentPanel/>}
-    <div className="inspector-footer flex items-center justify-between mt-auto px-3 py-[7px]"><span><i className="status-dot"/>{l('simulated')}</span><span>{fixed(power(sim,node))} W</span></div>
+    <div className="inspector-footer flex items-center justify-between mt-auto px-3 py-[7px]"><span><i className="status-dot"/>{l('simulated')}</span>{!profileOf(sim).layout&&<span>{fixed(power(sim,node))} W</span>}</div>
   </aside>;
 }

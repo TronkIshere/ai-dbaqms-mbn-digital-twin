@@ -1,29 +1,42 @@
 import { clamp, defaults, keys, limit, type Fault, type Parameter, type Scenario, type Settings } from './config';
 import { installed, selected, supportedChoice, type Selection, type Slot } from './hardware';
+import { capabilitiesFor, hardwareProfiles, isReported, type Capability, type ProfileId } from './profiles';
 import { evaluate, type Alert, type RuleMemory } from './rules';
 
 const DAY = 86400;
 export const tickSeconds = 5;
 export const phases = ['IDLE','SELECT_NODE','SWITCH_VALVE','PURGE','STABILIZE','SAMPLE','VALIDATE','PUBLISH','NEXT_NODE','ERROR'] as const;
 export type Phase = typeof phases[number];
-export type Flag = 'BELOW_QUANTIFICATION'|'O2_UNRESOLVED'|'CARRYOVER'|'PURGE_SHORT'|'UNSTABLE'|'OUT_OF_RANGE'|'FLOW_LOST'|'CALIBRATION_DRIFT';
+export type Flag = 'BELOW_QUANTIFICATION'|'O2_UNRESOLVED'|'CARRYOVER'|'PURGE_SHORT'|'UNSTABLE'|'OUT_OF_RANGE'|'FLOW_LOST'|'CALIBRATION_DRIFT'|'AMBIENT_UNSTABLE'|'REFERENCE_MISSING'|'SENSOR_TIMEOUT'|'CHAMBER_TRH';
 export type Node = {
   id: string; batch: string | null; hub: number; blank: boolean; active: boolean; mass: number;
   volume: number; nutrients: number; age: number; ph: number; lastService: number; cleanAt: number; previousDensity: number;
 };
 export type Gas = {
   nodeId: string; hubId: string; time: number; id: string; batch: string|null;
-  idealIn: number; idealOut: number; observedIn: number; observedOut: number; correctedIn: number; correctedOut: number;
-  delta: number; idealDelta: number; idealRate: number; reportedRate: number|null; efficiency: number|null;
-  uncertainty: number; oxygen: number|null; flow: number; flags: Flag[]; cal: string;
+  idealIn: number; idealOut: number; observedIn: number|null; observedOut: number; correctedIn: number|null; correctedOut: number;
+  delta: number|null; idealDelta: number; idealRate: number; reportedRate: number|null; efficiency: number|null;
+  uncertainty: number; oxygen: number|null; flow: number|null; flags: Flag[]; cal: string; quantified: boolean;
+  reference?: {before:string|null;after:string|null;driftPpm:number|null};
 };
+export const AMBIENT_SOURCE='ENV-01';
+/** One valve-selected sample from the shared chamber. Only profiles with an ambient channel create these. */
+export type Session = {
+  id:string; hubId:string; sourceId:string; sourceType:'AMBIENT'|'ALGAE'|'CONTROL'; channelId:string; time:number;
+  co2:number|null; gasTemp:number|null; gasHumidity:number|null; samplingState:Phase; stabilized:boolean;
+  flags:Flag[]; validity:'VALID'|'INVALID';
+};
+export type ManualKind='ph'|'flow'|'od';
+export type ManualRecord={id:string;nodeId:string;batch:string|null;kind:ManualKind;at:number;value:number;method:string;stage:'INITIAL'|'ROUTINE';quality:'VALID'|'INVALID'};
 export type Hub = { selected: string|null; phase: Phase; remaining: number; duration: number; cursor: number;
-  manual: boolean; queued: string|null; draft: Gas|null; previous: Gas|null; sessionStart: number; lastCycle: number|null };
+  manual: boolean; queued: string|null; draft: Gas|null; previous: Gas|null; sessionStart: number; lastCycle: number|null;
+  lastSource: string|null; session: Session|null; pending: Gas|null; residual: {ideal:number;observed:number}|null };
 export type EventKind = 'scenario'|'phase'|'measurement'|'maintenance'|'configuration'|'alert'|'recovery'|'command'|'telemetry';
 export type Event = { id:string; kind:EventKind; at:number; code:string; nodeId?:string; related?:string };
-export type Metric = 'co2'|'co2In'|'co2Out'|'delta'|'rate'|'oxygen'|'pm25'|'pm10'|'waterTemp'|'ph'|'flow'|'light'|'density'|'od'|'volume'|'nutrients'|'filter'|'power'|'health'|'quality'|'maintenance';
+export type Metric = 'co2'|'co2In'|'co2Out'|'delta'|'rate'|'oxygen'|'pm25'|'pm10'|'waterTemp'|'ph'|'flow'|'light'|'density'|'od'|'volume'|'nutrients'|'filter'|'power'|'health'|'quality'|'maintenance'|'gasTemp'|'gasHumidity';
 export type Frame = { at: number; nodes: Record<string,Partial<Record<Metric,number|null>>> };
 export type Simulation = {
+  hardwareProfile:ProfileId; sessions:Session[]; manuals:ManualRecord[];
   scenario:Scenario; settings:Settings; parts:Selection; faults:Fault[]; nodes:Node[]; hubs:Hub[];
   clock:number; rng:number; serial:number; nextNode:number; pmEnabled:boolean; room:boolean;
   roomCO2:number; roomPM:number; filterLoad:number; filterAge:number; calibration:number; calibratedAt:number;
@@ -33,38 +46,50 @@ export type Simulation = {
 export type Action = 'water'|'medium'|'harvest'|'replace'|'batch'|'clean'|'inspect'|'filter'|'calibrate'|'repair'|'hardware';
 export type GrowthPhase = 'BLANK'|'LAG'|'EXPONENTIAL'|'STATIONARY'|'DECLINE';
 export type Maintenance = { key:Action; hours:number|null; reason:string };
-const EMPTY_HUB: Hub = {selected:null,phase:'IDLE',remaining:5,duration:5,cursor:-1,manual:false,queued:null,draft:null,previous:null,sessionStart:0,lastCycle:null};
+const EMPTY_HUB: Hub = {selected:null,phase:'IDLE',remaining:5,duration:5,cursor:-1,manual:false,queued:null,draft:null,previous:null,sessionStart:0,lastCycle:null,
+  lastSource:null,session:null,pending:null,residual:null};
 const round = (x:number, d=2) => Number(x.toFixed(d));
+export const hubId = (index:number) => 'HUB-'+String(index+1).padStart(2,'0');
 const nodeId = (n:number) => 'BN-'+String(n).padStart(3,'0');
 export const hour = (s:Simulation) => (s.scenario.startHour+s.clock/3600)%24;
 export const isLight = (s:Simulation) => ((hour(s)+18)%24) < s.settings.photoperiod;
 export const density = (n:Node) => n.mass/Math.max(.1,n.volume);
 export const hasFault = (s:Simulation,f:Fault,id?:string) => s.faults.includes(f) && (id===undefined || !s.removedFaults[f]?.includes(id));
+export const profileOf = (s:Simulation) => hardwareProfiles[s.hardwareProfile];
+export const supportOf = (s:Simulation,n:Node,key:Capability) => capabilitiesFor(s.hardwareProfile,n.blank)[key];
+export const reports = (s:Simulation,n:Node,key:Capability) => isReported(supportOf(s,n,key));
+const hubDown = (s:Simulation,index:number) => hasFault(s,'hub',String(index))||(index===0&&hasFault(s,'shared',String(index)));
+/** A control vessel without its own controller loses LED and aeration drive together with the Hub. */
+export const actuated = (s:Simulation,n:Node) => !(n.blank&&profileOf(s).controlDriver==='hub'&&hubDown(s,n.hub));
 const totalFlow = (n:Node,s:Simulation) => s.overrides[n.id]?.flow ?? s.settings.flow;
 export function flowFor(s:Simulation,n:Node) {
-  if ((n.id==='BN-001'&&hasFault(s,'pump',n.id)) || s.parts.driver==='no-driver') return 0;
+  if ((n.id==='BN-001'&&hasFault(s,'pump',n.id)) || s.parts.driver==='no-driver' || !actuated(s,n)) return 0;
   const imbalance = n.id.endsWith('2') ? 1 - s.settings.imbalance/100 : 1;
   const requested = totalFlow(n,s)*s.settings.pumpPower/100*imbalance*(n.active?1:.3)/(1+s.settings.resistance);
   return Math.min(requested,selected(s.parts,'pump').maxFlow??0);
 }
 export function lightFor(s:Simulation,n:Node) {
   const ledPower=s.overrides[n.id]?.ledPower??s.settings.ledPower;
-  return isLight(s)&&!(n.id==='BN-001'&&hasFault(s,'led',n.id)) ? s.settings.light*ledPower/100 : 0;
+  return isLight(s)&&actuated(s,n)&&!(n.id==='BN-001'&&hasFault(s,'led',n.id)) ? s.settings.light*ledPower/100 : 0;
 }
 export const primaryExhaust = () => true;
-export function valveAt(s:Simulation,n:Node) {
-  const h=s.hubs[n.hub];
-  if (!h || h.selected!==n.id) return 'CLOSED';
-  if (n.id==='BN-001' && hasFault(s,'valve',n.id)) return 'STUCK';
-  if (hasFault(s,'hub',String(n.hub)) || (n.hub===0&&hasFault(s,'shared',String(n.hub)))) return 'CLOSED';
+export const valveAt = (s:Simulation,n:Node) => channelState(s,n.hub,n.id);
+export function channelState(s:Simulation,hub:number,source:string) {
+  const h=s.hubs[hub];
+  if (!h || h.selected!==source) return 'CLOSED';
+  if (source==='BN-001' && hasFault(s,'valve',source)) return 'STUCK';
+  if (hubDown(s,hub)) return 'CLOSED';
   if (h.phase==='SWITCH_VALVE') return 'OPENING';
   if (['PURGE','STABILIZE','SAMPLE'].includes(h.phase)) return 'OPEN';
   if (h.phase==='VALIDATE') return 'CLOSING';
   return 'CLOSED';
 }
 export const sampleFlowFor = (s:Simulation) => Math.min(s.settings.sampleFlow/(1+s.settings.tubeResistance),selected(s.parts,'samplePump').maxFlow??0);
+/** Selector valves of a Hub in channel order. The ambient channel exists only where the profile installs it. */
+export const channels = (s:Simulation,hub:number) => [...(profileOf(s).sampling.ambientChannel?[AMBIENT_SOURCE]:[]),...s.nodes.filter(n=>n.hub===hub).map(n=>n.id)]
+  .map((source,i)=>({id:'CH-'+(i+1),source}));
 export const samplingOpen = (s:Simulation,n:Node) => valveAt(s,n)==='OPEN'&&sampleFlowFor(s)>0;
-export const ambientCO2 = (s:Simulation) => s.room?s.roomCO2:s.settings.co2;
+export const ambientCO2 = (s:Simulation) => Math.max(0,(s.room?s.roomCO2:s.settings.co2)+(hasFault(s,'swing')?90*Math.sin(s.clock/400):0));
 export const ambientPM = (s:Simulation) => s.room?s.roomPM:s.settings.pm25;
 export function particleFilter(s:Simulation) {
   const load = s.filterLoad/100;
@@ -77,7 +102,7 @@ export function particleFilter(s:Simulation) {
   return {flow,effectiveness,inletPM25,outletPM25,drop,cadr:flow*effectiveness};
 }
 export function power(s:Simulation, node?:Node) {
-  const nodePower=(n:Node)=>(selected(s.parts,'mcu').watts??1)+(selected(s.parts,'pump').watts??0)*Math.min(1,flowFor(s,n)/Math.max(.1,totalFlow(n,s)))+(lightFor(s,n)>0?(selected(s.parts,'led').watts??0)*(s.overrides[n.id]?.ledPower??s.settings.ledPower)/100:0);
+  const nodePower=(n:Node)=>(reports(s,n,'controller')?selected(s.parts,'mcu').watts??1:0)+(selected(s.parts,'pump').watts??0)*Math.min(1,flowFor(s,n)/Math.max(.1,totalFlow(n,s)))+(lightFor(s,n)>0?(selected(s.parts,'led').watts??0)*(s.overrides[n.id]?.ledPower??s.settings.ledPower)/100:0);
   if(node) return nodePower(node);
   return s.nodes.reduce((sum,n)=>sum+nodePower(n),0)+s.hubs.reduce((sum,h)=>sum+1+(['PURGE','STABILIZE','SAMPLE'].includes(h.phase)?(selected(s.parts,'valve').watts??0)+(selected(s.parts,'samplePump').watts??0):0),0)+(s.pmEnabled?(selected(s.parts,'fan').watts??0)*s.settings.fan/100:0);
 }
@@ -103,19 +128,19 @@ export function maintenance(s:Simulation,n:Node):Maintenance[] {
   const volumeLimit=s.settings.liquidVolume*.75;
   const evap=evaporation(s,n);
   const since=(s.clock-n.lastService)/3600;
-  const score=biologyScore(s,n);
+  const score=reports(s,n,'culture_model')?biologyScore(s,n):null;
   const nutrientUse=Math.max(.1,density(n)*1.5);
   return [
-    {key:'water',hours:evap>0?Math.max(0,24*(n.volume-volumeLimit)/evap):null,reason:'EVAPORATION'},
+    {key:'water',hours:evap>0&&reports(s,n,'water_level_sensor')?Math.max(0,24*(n.volume-volumeLimit)/evap):null,reason:'EVAPORATION'},
     {key:'inspect',hours:Math.max(0,s.settings.maintenanceDays*24-since),reason:'SERVICE_AGE'},
     {key:'batch',hours:n.blank?null:Math.max(0,24*(28-n.age)),reason:'BATCH_AGE'},
-    {key:'medium',hours:n.blank?null:Math.max(0,24*(n.nutrients-25)/nutrientUse),reason:'NUTRIENT'},
+    {key:'medium',hours:n.blank||!reports(s,n,'culture_model')?null:Math.max(0,24*(n.nutrients-25)/nutrientUse),reason:'NUTRIENT'},
     {key:'harvest',hours:n.blank||score===null||score<55?null:Math.max(0,24*Math.log(1.2/Math.max(.01,density(n)))/.22),reason:'DENSITY'},
     {key:'replace',hours:n.blank?null:Math.max(0,(30-n.age)*24*((score??100)<65?.5:1)),reason:'BIO_STRESS'},
     {key:'clean',hours:Math.max(0,30*24-(s.clock-n.cleanAt)/3600),reason:'CLEAN_AGE'},
     {key:'calibrate',hours:hasFault(s,'drift')?0:Math.max(0,14*24-(s.clock-s.calibratedAt)/3600),reason:'CALIBRATION'},
     {key:'filter',hours:s.pmEnabled?Math.max(0,Math.min((80-s.filterLoad)/.15,(30-s.filterAge)*24)):null,reason:'FILTER_LOAD'},
-    {key:'repair',hours:flowFor(s,n)<.4?0:Math.max(0,14*24-since),reason:'PUMP_FLOW'},
+    {key:'repair',hours:!reports(s,n,'gas_flow_sensor')?null:flowFor(s,n)<.4?0:Math.max(0,14*24-since),reason:'PUMP_FLOW'},
   ];
 }
 
@@ -206,11 +231,103 @@ function gasRead(s:Simulation,n:Node,index:number):Gas {
   if(flow<=0||flowSample<=0) flags.push('FLOW_LOST');
   if(offset>0||hasFault(s,'stuck')) flags.push('CALIBRATION_DRIFT');
   const report=flags.every(f=>f==='O2_UNRESOLVED');
-  return { nodeId:n.id,hubId:'HUB-'+String(index+1).padStart(2,'0'),time:s.clock,
+  return { nodeId:n.id,hubId:hubId(index),quantified:report,time:s.clock,
     id:'MS-'+(index+1)+'-'+s.clock,batch:n.batch,idealIn,idealOut,observedIn,observedOut,correctedIn,correctedOut,
     delta,idealDelta,idealRate:gasMass(flow,idealDelta,p.temp,p.pressure),
     reportedRate:report?gasMass(flow,delta,p.temp,p.pressure):null,efficiency:report?100*delta/correctedIn:null,
     uncertainty,oxygen,flow,flags,cal:'CAL-'+String(s.calibration).padStart(2,'0')};
+}
+
+const blocking=(flags:Flag[])=>flags.some(f=>f!=='CHAMBER_TRH'&&f!=='BELOW_QUANTIFICATION');
+/** Shared-chamber sample of the selected channel, with the same residual-gas model as the paired Hub. */
+function sessionRead(s:Simulation,h:Hub,index:number,n:Node|undefined):Session {
+  const p=s.settings;
+  const at={id:'MS-'+(index+1)+'-'+s.clock,hubId:hubId(index),sourceId:h.selected!,time:s.clock,samplingState:h.phase,
+    sourceType:!n?'AMBIENT':n.blank?'CONTROL':'ALGAE',channelId:channels(s,index).find(c=>c.source===h.selected)?.id??'—'} as const;
+  if(hasFault(s,'sensor',String(index))) return {...at,co2:null,gasTemp:null,gasHumidity:null,stabilized:false,flags:['SENSOR_TIMEOUT'],validity:'INVALID'};
+  const ideal=ambientCO2(s)-(n?signal(s,n):0);
+  const flow=sampleFlowFor(s);
+  const residual=Math.exp(-p.purge*flow/(60*.1));
+  const carry=hasFault(s,'carry')?Math.max(residual,.28):residual;
+  const prior=h.residual?.ideal??ideal;
+  const offset=hasFault(s,'drift')?32+Math.min(75,(s.clock-s.calibratedAt)/1800):0;
+  const live=Math.round(ideal+(prior-ideal)*carry+p.noise/Math.sqrt(2)*gaussian(s)+offset);
+  const co2=hasFault(s,'stuck')&&h.residual?h.residual.observed:live;
+  const flags:Flag[]=['CHAMBER_TRH'];
+  if(p.purge<60*.1/Math.max(.001,flow)*3*.75) flags.push('PURGE_SHORT');
+  if(hasFault(s,'carry')||(carry>.15&&Math.abs(prior-ideal)>8)) flags.push('CARRYOVER');
+  const stabilized=p.stabilize>=(selected(s.parts,'co2').response??60)*.8;
+  if(!stabilized) flags.push('UNSTABLE');
+  if(co2<400||co2>5000) flags.push('OUT_OF_RANGE');
+  if(offset>0||hasFault(s,'stuck')) flags.push('CALIBRATION_DRIFT');
+  h.residual={ideal,observed:co2};
+  return {...at,co2,gasTemp:round(n?(p.temp+p.waterTemp)/2:p.temp,1),gasHumidity:round(n?Math.min(95,p.humidity+25):p.humidity,1),
+    stabilized,flags,validity:blocking(flags)?'INVALID':'VALID'};
+}
+export const lastAmbient = (s:Simulation,index=0) => s.sessions.find(x=>x.sourceType==='AMBIENT'&&x.hubId===hubId(index));
+/** Outlet reading waiting for the ambient session that closes its reference pair. */
+function pendingGas(s:Simulation,n:Node,session:Session):Gas {
+  const idealIn=ambientCO2(s),idealDelta=signal(s,n);
+  return {nodeId:n.id,hubId:session.hubId,time:session.time,id:session.id,batch:n.batch,idealIn,idealOut:idealIn-idealDelta,idealDelta,
+    observedIn:null,observedOut:session.co2!,correctedIn:null,correctedOut:session.co2!,delta:null,
+    idealRate:gasMass(flowFor(s,n),idealDelta,s.settings.temp,s.settings.pressure),reportedRate:null,efficiency:null,uncertainty:0,oxygen:null,
+    flow:manualValue(s,n,'flow',session.time),flags:session.flags,cal:'CAL-'+String(s.calibration).padStart(2,'0'),quantified:false,
+    reference:{before:lastAmbient(s,n.hub)?.id??null,after:null,driftPpm:null}};
+}
+function closeReference(s:Simulation,g:Gas,after:Session):Gas {
+  const {referenceGapSeconds,ambientDriftPpm}=profileOf(s).monitoring;
+  const usable=(x:Session|undefined)=>x?.validity==='VALID'&&x.co2!==null&&Math.abs(x.time-g.time)<=referenceGapSeconds?x:undefined;
+  const a=usable(s.sessions.find(x=>x.id===g.reference?.before)),b=usable(after);
+  const flags=[...g.flags];
+  let inlet:number|null=null,drift:number|null=null;
+  if(a&&b) {
+    drift=b.co2!-a.co2!;
+    inlet=round(a.co2!+drift*(g.time-a.time)/(b.time-a.time),1);
+    if(Math.abs(drift)>ambientDriftPpm) flags.push('AMBIENT_UNSTABLE');
+  } else flags.push('REFERENCE_MISSING');
+  const delta=inlet===null?null:round(inlet-g.correctedOut,1);
+  const uncertainty=2*Math.hypot(s.settings.noise,1/Math.sqrt(6),co2Tolerance(s,inlet??g.correctedOut)/Math.sqrt(3)*.25,Math.abs(drift??0)/Math.sqrt(12));
+  if(delta!==null&&Math.abs(delta)<Math.max(s.settings.threshold,uncertainty)) flags.push('BELOW_QUANTIFICATION');
+  const quantified=delta!==null&&flags.every(f=>f==='CHAMBER_TRH');
+  return {...g,observedIn:inlet,correctedIn:inlet,delta,uncertainty,flags,quantified,
+    // A mass rate needs a flow reading that was valid when the outlet gas was sampled.
+    reportedRate:quantified&&g.flow!==null?gasMass(g.flow,delta,s.settings.temp,s.settings.pressure):null,
+    efficiency:quantified?100*delta/inlet!:null,reference:{before:a?.id??null,after:b?.id??null,driftPpm:drift}};
+}
+function publish(s:Simulation,h:Hub,gas:Gas) {
+  s.measurements[gas.nodeId]=gas;
+  h.previous=gas;
+  record(s,'measurement',gas.quantified?'QUANTIFIED':'NQ',gas.nodeId,gas.id);
+}
+function publishSession(s:Simulation,h:Hub,session:Session) {
+  s.sessions.unshift(session);
+  if(s.sessions.length>240) s.sessions.length=240;
+  if(session.sourceType!=='AMBIENT') return;
+  record(s,'measurement',session.validity==='VALID'?'AMBIENT':'AMBIENT_INVALID',undefined,session.id);
+  if(h.pending) publish(s,h,closeReference(s,h.pending,session));
+  h.pending=null;
+}
+export const manualOf = (s:Simulation,n:Node,kind:ManualKind) => s.manuals.filter(r=>r.nodeId===n.id&&r.batch===n.batch&&r.kind===kind);
+export function manualValue(s:Simulation,n:Node,kind:ManualKind,at=s.clock) {
+  const r=manualOf(s,n,kind).find(r=>r.at<=at);
+  return r&&r.quality==='VALID'&&at-r.at<=profileOf(s).monitoring.manualHours*3600?r.value:null;
+}
+const manualRange:Record<ManualKind,readonly [number,number]>={ph:[0,14],flow:[0,10],od:[0,20]};
+function addManual(s:Simulation,n:Node,kind:ManualKind,stage:ManualRecord['stage'],value?:number) {
+  const simulated=kind==='ph'?round(n.ph,1):kind==='flow'?round(flowFor(s,n),2):round(density(n)*s.settings.odFactor,2);
+  const reading=value??simulated,[min,max]=manualRange[kind];
+  const id=record(s,'telemetry','MANUAL_'+kind.toUpperCase(),n.id);
+  s.manuals.unshift({id,nodeId:n.id,batch:n.batch,kind,at:s.clock,value:reading,method:value===undefined?'SIMULATED_LAB_READING':'OPERATOR_ENTRY',stage,
+    quality:reading>=min&&reading<=max?'VALID':'INVALID'});
+  if(s.manuals.length>240) s.manuals.length=240;
+}
+export function recordManual(state:Simulation,id:string,kind:ManualKind,value?:number) {
+  const n=state.nodes.find(n=>n.id===id);
+  if(!n||supportOf(state,n,`manual_${kind}`)!=='MANUAL'||(value!==undefined&&!Number.isFinite(value))) return state;
+  const s=structuredClone(state);
+  addManual(s,s.nodes.find(n=>n.id===id)!,kind,'ROUTINE',value);
+  evaluate(s);
+  return s;
 }
 
 export function record(s:Simulation,kind:EventKind,code:string,nodeId?:string,related?:string) {
@@ -226,7 +343,7 @@ function enter(s:Simulation,h:Hub,phase:Phase,seconds=5) {
   if (phase!=='IDLE') record(s,'phase',phase,h.selected??undefined);
 }
 function tickHub(s:Simulation,h:Hub,index:number) {
-  if (hasFault(s,'hub',String(index))||(hasFault(s,'shared',String(index))&&index===0)) {
+  if (hubDown(s,index)) {
     if(h.phase!=='ERROR') {h.selected=null;enter(s,h,'ERROR');}
     return;
   }
@@ -234,43 +351,57 @@ function tickHub(s:Simulation,h:Hub,index:number) {
   if(h.remaining>0) return;
   const candidates=s.nodes.filter(n=>n.hub===index&&n.active);
   const n=s.nodes.find(x=>x.id===h.selected&&x.hub===index);
+  const ambient=profileOf(s).sampling.ambientChannel;
+  const work=candidates.length>0||ambient;
   switch(h.phase) {
     case 'IDLE':
-      if ((!h.manual&&candidates.length)||h.queued) enter(s,h,'SELECT_NODE'); else h.remaining=5;
+      if ((!h.manual&&work)||h.queued) enter(s,h,'SELECT_NODE'); else h.remaining=5;
       break;
     case 'SELECT_NODE': {
+      if(ambient) {
+        // Each outlet session is bracketed by ambient sessions, so ambient goes first unless it was just sampled.
+        const last=lastAmbient(s,index);
+        if(h.lastSource!==AMBIENT_SOURCE||(!candidates.length&&!h.queued)||!last||s.clock-last.time>profileOf(s).monitoring.sessionSeconds) {
+          h.selected=h.lastSource=AMBIENT_SOURCE;h.sessionStart=s.clock;
+          enter(s,h,'SWITCH_VALVE',s.settings.valveInterval);break;
+        }
+      }
       const requested=h.queued && s.nodes.find(x=>x.id===h.queued&&x.hub===index);
       const next=requested||candidates[(h.cursor+1)%candidates.length];
       h.queued=null;
       if(!next) {h.selected=null;enter(s,h,'IDLE');break;}
-      h.selected=next.id;
+      h.selected=h.lastSource=next.id;
       h.cursor=candidates.indexOf(next);
       h.sessionStart=s.clock;
       enter(s,h,'SWITCH_VALVE',s.settings.valveInterval);
       break;
     }
     case 'SWITCH_VALVE':
-      if(!n||(n.id==='BN-001'&&hasFault(s,'valve',n.id))||sampleFlowFor(s)<=0) enter(s,h,'ERROR',10);
+      if((!n&&h.selected!==AMBIENT_SOURCE)||(n?.id==='BN-001'&&hasFault(s,'valve',n.id))||sampleFlowFor(s)<=0) enter(s,h,'ERROR',10);
       else enter(s,h,'PURGE',s.settings.purge);
       break;
     case 'PURGE': enter(s,h,'STABILIZE',s.settings.stabilize);break;
     case 'STABILIZE': enter(s,h,'SAMPLE',s.settings.sample);break;
     case 'SAMPLE':
-      h.draft=n?gasRead(s,n,index):null;
+      if(ambient) h.session=sessionRead(s,h,index,n);
+      if(hasFault(s,'sensor',String(index))) {
+        if(h.session) publishSession(s,h,h.session);
+        h.session=null;h.draft=null;
+        record(s,'measurement','TIMEOUT',h.selected??undefined);
+        enter(s,h,'ERROR',10);break;
+      }
+      h.draft=!n?null:h.session?pendingGas(s,n,h.session):gasRead(s,n,index);
       enter(s,h,'VALIDATE');break;
     case 'VALIDATE': enter(s,h,'PUBLISH');break;
     case 'PUBLISH':
-      if(h.draft) {
-        s.measurements[h.draft.nodeId]=h.draft;
-        h.previous=h.draft;
-        h.lastCycle=s.clock-h.sessionStart;
-        record(s,'measurement',h.draft.reportedRate===null?'NQ':'QUANTIFIED',h.draft.nodeId,h.draft.id);
-      }
-      h.draft=null;
+      if(h.draft||h.session) h.lastCycle=s.clock-h.sessionStart;
+      if(h.session) publishSession(s,h,{...h.session,samplingState:'PUBLISH'});
+      if(h.draft) {if(ambient) h.pending=h.draft;else publish(s,h,h.draft);}
+      h.draft=null;h.session=null;
       enter(s,h,'NEXT_NODE');break;
     case 'NEXT_NODE': case 'ERROR':
       h.selected=null;
-      enter(s,h,!h.manual&&candidates.length?'SELECT_NODE':'IDLE');break;
+      enter(s,h,(!h.manual&&work)||h.pending||(ambient&&h.queued)?'SELECT_NODE':'IDLE');break;
   }
 }
 function updateRoom(s:Simulation,dtHours:number) {
@@ -286,6 +417,12 @@ function updateRoom(s:Simulation,dtHours:number) {
 }
 function cadrOverVolume(s:Simulation) { return particleFilter(s).cadr/s.settings.roomVolume; }
 
+export const metricCapability:Record<Metric,Capability>={
+  co2:'ambient_co2',co2In:'ambient_co2',co2Out:'outlet_co2',delta:'outlet_co2',rate:'gas_flow_sensor',oxygen:'oxygen',pm25:'particulate',pm10:'particulate',
+  waterTemp:'water_temperature',ph:'online_ph',flow:'gas_flow_sensor',light:'light_intensity',density:'culture_model',od:'culture_model',volume:'water_level_sensor',
+  nutrients:'culture_model',filter:'particulate',power:'power_sensor',health:'culture_model',quality:'outlet_co2',maintenance:'culture_model',
+  gasTemp:'gas_temperature',gasHumidity:'gas_humidity',
+};
 function snapshot(s:Simulation) {
   const pm=particleFilter(s);
   const nodes:Frame['nodes']={};
@@ -299,8 +436,13 @@ function snapshot(s:Simulation) {
       ph:round(n.ph),flow:round(flowFor(s,n)),light:Math.round(lightFor(s,n)),density:n.blank?null:round(density(n),3),
       od:n.blank?null:round(density(n)*s.settings.odFactor,3),volume:round(n.volume,3),nutrients:round(n.nutrients),
       filter:round(s.filterLoad),power:round(power(s,n)),health:biologyScore(s,n),
-      quality:measured?(measured.reportedRate===null?0:1):null,maintenance:Number.isFinite(next)?round(next):null,
+      quality:measured?Number(measured.quantified):null,maintenance:Number.isFinite(next)?round(next):null,
     };
+    if(profileOf(s).sampling.ambientChannel) {
+      const session=s.sessions.find(x=>x.sourceId===n.id);
+      Object.assign(nodes[n.id],{co2:lastAmbient(s,n.hub)?.co2??null,gasTemp:session?.gasTemp??null,gasHumidity:session?.gasHumidity??null});
+    }
+    for(const key of Object.keys(nodes[n.id]) as Metric[]) if(!reports(s,n,metricCapability[key])) nodes[n.id][key]=null;
   }
   s.history.push({at:s.clock,nodes});
   if(s.history.length>480) s.history.shift();
@@ -312,16 +454,47 @@ function startNode(s:Simulation,i:number,blank:boolean):Node {
     ph:s.settings.ph,lastService:s.clock,cleanAt:s.clock,previousDensity:blank?0:s.settings.initialBiomass};
   return n;
 }
-export function initialize(scenario:Scenario,parts:Selection={...installed}):Simulation {
+/** The control keeps BN-003 in every layout, so adding a culture vessel never renames it. */
+const CONTROL_INDEX=3;
+function fitLayout(s:Simulation,wanted:number) {
+  const [min,max]=profileOf(s).layout!.algae;
+  const count=clamp(Math.round(Number(wanted)||min),min,max);
+  const control=s.nodes.filter(n=>n.blank);
+  const culture=s.nodes.filter(n=>!n.blank).slice(0,count);
+  for(let i=1;culture.length<count;i++) if(!culture.some(n=>n.id===nodeId(i))) culture.push(startNode(s,i,false));
+  s.nodes=[...culture.sort((a,b)=>a.id.localeCompare(b.id)),...control];
+}
+/** Drops readings, alerts and overrides owned by nodes that left the network. */
+function forgetMissing(s:Simulation) {
+  const known=new Set(s.nodes.map(n=>n.id));
+  const gone=(id:string)=>id.startsWith('BN-')&&!known.has(id);
+  for(const bag of [s.measurements,s.overrides] as Record<string,unknown>[]) for(const id of Object.keys(bag)) if(gone(id)) delete bag[id];
+  for(const key of Object.keys(s.memory)) if(gone(key.split(':')[1])) delete s.memory[key];
+  s.alerts=s.alerts.filter(a=>!gone(a.nodeId));
+  s.sessions=s.sessions.filter(x=>!gone(x.sourceId));
+  s.manuals=s.manuals.filter(r=>!gone(r.nodeId));
+  for(const h of s.hubs) {
+    if(h.pending&&gone(h.pending.nodeId)) h.pending=null;
+    if(h.previous&&gone(h.previous.nodeId)) h.previous=null;
+    if(h.queued&&gone(h.queued)) h.queued=null;
+  }
+}
+export function initialize(scenario:Scenario,parts:Selection={...installed},hardwareProfile:ProfileId='standard',algae?:number):Simulation {
+  const profile=hardwareProfiles[hardwareProfile];
+  const layout=profile.layout;
   const settings={...defaults};
   for(const key of keys) settings[key]=limit(key,scenario.settings[key]??defaults[key]);
-  const s:Simulation={scenario,settings,parts:{...parts},faults:[...scenario.faults],nodes:[],
-    hubs:Array.from({length:Math.min(scenario.hubs,scenario.count)},()=>({...EMPTY_HUB})),
-    clock:0,rng:scenario.seed,serial:0,nextNode:scenario.count+1,pmEnabled:scenario.pmEnabled,room:scenario.room,
+  const s:Simulation={hardwareProfile,sessions:[],manuals:[],scenario,settings,parts:{...(profile.selection??parts)},faults:[...scenario.faults],nodes:[],
+    hubs:Array.from({length:layout?.hubs??Math.min(scenario.hubs,scenario.count)},()=>({...EMPTY_HUB})),
+    clock:0,rng:scenario.seed,serial:0,nextNode:scenario.count+1,pmEnabled:scenario.pmEnabled&&profile.parts.pm.length>0,room:scenario.room,
     roomCO2:settings.co2,roomPM:settings.pm25,filterLoad:settings.load,filterAge:settings.filterAge,
     calibration:1,calibratedAt:0,measurements:{},events:[],history:[],alerts:[],memory:{},removedFaults:{},overrides:{}};
-  s.nodes=Array.from({length:scenario.count},(_,i)=>startNode(s,i+1,i===2));
+  if(layout) {
+    s.nodes=[startNode(s,1,false),startNode(s,CONTROL_INDEX,true)];
+    fitLayout(s,algae??layout.algae[0]);
+  } else s.nodes=Array.from({length:scenario.count},(_,i)=>startNode(s,i+1,i===2));
   record(s,'scenario',scenario.id);
+  if(layout) s.nodes.forEach(n=>addManual(s,n,'ph','INITIAL'));
   s.hubs.forEach((h,i)=>tickHub(s,h,i));
   evaluate(s);
   snapshot(s);
@@ -356,19 +529,31 @@ export function parameter(state:Simulation,key:Parameter,value:number) {
   if(key==='co2') s.roomCO2=s.settings.co2;
   if(key==='pm25') s.roomPM=s.settings.pm25;
   if(key==='ph') s.nodes.forEach(n=>{n.ph=s.settings.ph;});
+  // A manual flow reading describes the old operating point once the airflow settings change.
+  if(['flow','pumpPower','resistance','imbalance'].includes(key)) s.manuals=s.manuals.filter(r=>r.kind!=='flow');
   evaluate(s);
   return s;
 }
+export function canRemove(s:Simulation,id:string) {
+  const node=s.nodes.find(n=>n.id===id);
+  const layout=profileOf(s).layout;
+  return !!node&&(layout?!node.blank&&s.nodes.length-1>layout.algae[0]:s.nodes.length>1);
+}
 export function topology(state:Simulation,kind:'count'|'hubs'|'assign'|'toggle'|'remove',value:number|string,hub=0) {
   const s=structuredClone(state);
-  if(kind==='count') {
+  const {layout,maxHubs}=profileOf(s);
+  if(kind==='count'&&layout) {
+    const before=new Set(s.nodes.map(n=>n.id));
+    fitLayout(s,(Number(value)||0)-1);
+    s.nodes.filter(n=>!before.has(n.id)).forEach(n=>addManual(s,n,'ph','INITIAL'));
+  } else if(kind==='count') {
     const count=clamp(Math.round(Number(value)||1),1,100);
     while(s.nodes.length<count) s.nodes.push(startNode(s,s.nextNode++,s.nodes.length===2&&!s.nodes.some(n=>n.blank)));
     s.nodes.length=count;
   }
-  if(kind==='remove'&&s.nodes.length>1) s.nodes=s.nodes.filter(n=>n.id!==value);
+  if(kind==='remove'&&canRemove(s,String(value))) s.nodes=s.nodes.filter(n=>n.id!==value);
   if(kind==='hubs') {
-    const count=clamp(Math.round(Number(value)||1),1,Math.min(20,s.nodes.length));
+    const count=clamp(Math.round(Number(value)||1),1,Math.min(maxHubs,s.nodes.length));
     while(s.hubs.length<count) s.hubs.push({...EMPTY_HUB});
     s.hubs.length=count;
     s.nodes.forEach((n,i)=>{n.hub=i%count;});
@@ -376,8 +561,9 @@ export function topology(state:Simulation,kind:'count'|'hubs'|'assign'|'toggle'|
   const n=s.nodes.find(x=>x.id===value);
   if(kind==='assign'&&n) n.hub=clamp(Math.round(hub||0),0,s.hubs.length-1);
   if(kind==='toggle'&&n) n.active=!n.active;
+  forgetMissing(s);
   for(const [i,h] of s.hubs.entries()) {
-    if(h.selected&&!s.nodes.some(n=>n.id===h.selected&&n.hub===i)) Object.assign(h,EMPTY_HUB,{manual:h.manual});
+    if(h.selected&&h.selected!==AMBIENT_SOURCE&&!s.nodes.some(n=>n.id===h.selected&&n.hub===i)) Object.assign(h,EMPTY_HUB,{manual:h.manual,residual:h.residual});
   }
   record(s,'configuration','TOPOLOGY',n?.id);
   return s;
@@ -394,7 +580,7 @@ export function manual(state:Simulation,hub:number,request?:string) {
   return s;
 }
 export function replacePart(state:Simulation,slot:Slot,id:string) {
-  if(!supportedChoice(slot,id)) return state;
+  if(profileOf(state).selection||!supportedChoice(slot,id)) return state;
   const s=structuredClone(state);
   s.parts[slot]=id;
   if(slot==='vessel') s.settings.liquidVolume=id==='vessel-10'?8:5;
@@ -419,6 +605,9 @@ export function service(state:Simulation,id:string,action:Action,percent=25) {
     n.age=0;n.mass=n.blank?0:s.settings.initialBiomass*s.settings.liquidVolume;
     n.volume=s.settings.liquidVolume;n.nutrients=s.settings.nutrients;n.ph=s.settings.ph;n.previousDensity=density(n);
     delete s.measurements[n.id];
+    for(const h of s.hubs) if(h.pending?.nodeId===n.id) h.pending=null;
+    s.manuals=s.manuals.filter(r=>r.nodeId!==n.id);
+    if(profileOf(s).layout) addManual(s,n,'ph','INITIAL');
   }
   if(action==='clean') {n.cleanAt=s.clock;s.removedFaults.leak=[...(s.removedFaults.leak??[]),id];}
   if(action==='filter') {s.filterLoad=0;s.filterAge=0;s.faults=s.faults.filter(x=>x!=='blocked');}
@@ -427,6 +616,8 @@ export function service(state:Simulation,id:string,action:Action,percent=25) {
     for(const fault of (action==='repair'?['pump']:['pump','led','valve','offline']) as Fault[])
       s.removedFaults[fault]=[...(s.removedFaults[fault]??[]),id];
   }
+  if(action==='repair'||action==='hardware'||action==='clean') s.manuals=s.manuals.filter(r=>r.nodeId!==n.id||r.kind!=='flow');
+  if(action==='hardware') s.faults=s.faults.filter(x=>x!=='sensor');
   n.lastService=s.clock;
   record(s,'maintenance',action.toUpperCase(),id);
   evaluate(s);
@@ -442,8 +633,9 @@ export function setAlert(state:Simulation,id:string,resolved:boolean) {
 }
 export function summary(s:Simulation) {
   const samples=Object.values(s.measurements);
-  const valid=samples.filter(m=>m.reportedRate!==null);
+  const valid=samples.filter(m=>m.quantified);
+  const rates=valid.flatMap(m=>m.reportedRate===null?[]:[m.reportedRate]);
   const count=s.nodes.filter(n=>n.active).length;
-  return {count,samples,valid,average:valid.length?valid.reduce((sum,x)=>sum+x.reportedRate!,0)/valid.length:null,
+  return {count,samples,valid,average:rates.length?rates.reduce((sum,x)=>sum+x,0)/rates.length:null,
     coverage:s.nodes.length?valid.length/s.nodes.length:0,watt:power(s)};
 }

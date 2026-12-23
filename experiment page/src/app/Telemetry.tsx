@@ -5,9 +5,11 @@ import { localized, type Pair } from '../domain/config';
 import { inputFor, endpoints, runMock, timestamp, type Endpoint } from '../domain/contracts';
 import { bom, budget } from '../domain/hardware';
 import { checks, ruleInfo } from '../domain/rules';
-import { ambientCO2, phases, sampleFlowFor, valveAt, type EventKind, type Metric } from '../domain/simulation';
+import { AMBIENT_SOURCE, channels, channelState, hubId, metricCapability, phases, profileOf, reports, sampleFlowFor, type EventKind, type Metric } from '../domain/simulation';
+import { reportedAmbient } from '../domain/observations';
+import { EnvironmentPanel, ProfileBudget, SessionTable } from './HardwareProfile';
 import { useApp } from './store';
-import { clockText, csv, currency, download, fixed, useLabels } from './ui';
+import { availabilityText, clockText, csv, currency, download, fixed, useLabels } from './ui';
 
 const metrics:Record<Metric,[Pair,string]> = {
   co2:[['CO₂ không khí','Ambient CO₂'],'ppm'],co2In:[['CO₂ đầu vào','Inlet CO₂'],'ppm'],co2Out:[['CO₂ đầu ra','Outlet CO₂'],'ppm'],
@@ -19,6 +21,7 @@ const metrics:Record<Metric,[Pair,string]> = {
   volume:[['Thể tích dịch','Culture volume'],'L'],nutrients:[['Dinh dưỡng','Nutrients'],'%'],
   filter:[['Tải lọc','Filter loading'],'%'],power:[['Công suất','Power'],'W'],health:[['Điểm trạng thái mẻ','Culture health score'],'/100'],
   quality:[['Chất lượng phép đo','Measurement quality'],'0 / 1'],maintenance:[['Thời gian đến bảo trì','Time to maintenance'],'h'],
+  gasTemp:[['Nhiệt độ khí tại buồng đo','Chamber gas temperature'],'°C'],gasHumidity:[['Độ ẩm khí tại buồng đo','Chamber gas humidity'],'%'],
 };
 
 function Chart() {
@@ -28,8 +31,13 @@ function Chart() {
   const target=useApp(s=>s.selectedNode);
   const n=sim.nodes.find(n=>n.id===target)??sim.nodes[0];
   const hold=useApp(s=>!s.running);
-  const [metric,setMetric]=useState<Metric>('co2Out');
-  const [compare,setCompare]=useState('');
+  const [picked,setMetric]=useState<Metric>('co2Out');
+  const [other,setCompare]=useState('');
+  // Only quantities this node can report are offered, so an absent sensor never gets a chart.
+  const offered=(Object.keys(metrics) as Metric[]).filter(key=>reports(sim,n,metricCapability[key]));
+  const metric=offered.includes(picked)?picked:'co2Out';
+  const peers=sim.nodes.filter(node=>node.id!==n.id&&reports(sim,node,metricCapability[metric]));
+  const compare=peers.some(node=>node.id===other)?other:'';
   const [range,setRange]=useState(12);
   const label=localized(lang,metrics[metric][0]);
   const unit=metrics[metric][1];
@@ -56,8 +64,8 @@ function Chart() {
         </div>
       </div>
       <div className="chart-controls flex flex-wrap justify-end gap-1 items-center">
-        <select aria-label={l('charts')} value={metric} onChange={e=>setMetric(e.target.value as Metric)}>{(Object.keys(metrics) as Metric[]).map(key=><option key={key} value={key}>{localized(lang,metrics[key][0])}</option>)}</select>
-        <select aria-label={l('compare')} value={compare} onChange={e=>setCompare(e.target.value)}><option value="">{l('compare')}</option>{sim.nodes.filter(node=>node.id!==n.id).map(node=><option key={node.id} value={node.id}>{node.id}</option>)}</select>
+        <select aria-label={l('charts')} value={metric} onChange={e=>setMetric(e.target.value as Metric)}>{offered.map(key=><option key={key} value={key}>{localized(lang,metrics[key][0])}</option>)}</select>
+        <select aria-label={l('compare')} value={compare} onChange={e=>setCompare(e.target.value)}><option value="">{l('compare')}</option>{peers.map(node=><option key={node.id} value={node.id}>{node.id}</option>)}</select>
         <select aria-label={l('timeWindow')} value={range} onChange={e=>setRange(Number(e.target.value))}><option value={1}>1 h</option><option value={6}>6 h</option><option value={12}>12 h</option><option value={24}>24 h</option><option value={168}>7 d</option></select>
         <button className="small-btn icon-btn" title={l('export')} aria-label={l('export')+' CSV'} onClick={exportSeries}><Download size={15}/></button>
       </div>
@@ -87,19 +95,21 @@ function Chart() {
 function HubTimeline() {
   const sim=useApp(s=>s.sim);
   const l=useLabels();
+  const lang=useApp(s=>s.lang);
   const setManual=useApp(s=>s.measure);
   const [index,choose]=useState(0);
   const [id,setId]=useState('');
   const h=sim.hubs[index]??sim.hubs[0];
   const hubIndex=sim.hubs.indexOf(h);
   const nodes=sim.nodes.filter(n=>n.hub===hubIndex);
-  const selected=nodes.find(n=>n.id===h.selected);
   const previous=h.previous;
-  const next=nodes.filter(n=>n.active)[(h.cursor+1)%Math.max(1,nodes.filter(n=>n.active).length)];
+  const compact=profileOf(sim).sampling.ambientChannel;
+  const upcoming=h.queued??nodes.filter(n=>n.active)[(h.cursor+1)%Math.max(1,nodes.filter(n=>n.active).length)]?.id;
+  const next=compact&&h.lastSource!==AMBIENT_SOURCE?AMBIENT_SOURCE:upcoming;
   const progress=h.duration?100*(h.duration-h.remaining)/h.duration:0;
   const target=nodes.some(n=>n.id===id)?id:nodes[0]?.id??'';
   return <section className="telemetry-content px-[13px] py-2.5 min-h-full overflow-auto">
-    <div className="data-heading"><h2>{l('hub')}</h2><select aria-label="Measurement Hub" value={hubIndex} onChange={e=>choose(Number(e.target.value))}>{sim.hubs.map((_,i)=><option key={i} value={i}>HUB-{String(i+1).padStart(2,'0')}</option>)}</select>
+    <div className="data-heading"><h2>{l('hub')}</h2><select aria-label="Measurement Hub" value={hubIndex} onChange={e=>choose(Number(e.target.value))}>{sim.hubs.map((_,i)=><option key={i} value={i}>{hubId(i)}</option>)}</select>
       <label className="check"><input type="checkbox" checked={h.manual} onChange={()=>setManual(hubIndex)}/>{l('manual')}</label>
       <select aria-label={l('selectNode')} value={target} onChange={e=>setId(e.target.value)}>{nodes.map(n=><option key={n.id}>{n.id}</option>)}</select>
       <button className="small-btn primary" disabled={!target} onClick={()=>setManual(hubIndex,target)}>{l('requestSample')}</button>
@@ -107,16 +117,27 @@ function HubTimeline() {
     <div className="phase-row flex gap-1 flex-wrap mx-0 my-1.5" aria-label={l('phase')}>{phases.filter(p=>p!=='ERROR'||h.phase==='ERROR').map(p=><span className={p===h.phase?'current':''} key={p}>{p}</span>)}</div>
     <div className="phase-progress h-1 mx-0 mt-1.5 mb-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}><i style={{width:progress+'%'}}/></div>
     <div className="reading-grid grid grid-cols-3 gap-[5px] mx-0 my-[5px]">
-      <span>{l('selectNode')}<b>{h.selected??'—'}</b></span><span>{l('valvePosition')}<b>{selected?valveAt(sim,selected):'CLOSED'}</b></span>
-      <span>{l('duration')}<b>{h.lastCycle??'—'} s</b></span><span>{l('next')}<b>{next?.id??'—'}</b></span>
+      <span>{l('selectNode')}<b>{h.selected??'—'}</b></span><span>{l('valvePosition')}<b>{h.selected?channelState(sim,hubIndex,h.selected):'CLOSED'}</b></span>
+      <span>{l('duration')}<b>{h.lastCycle??'—'} s</b></span><span>{l('next')}<b>{next??'—'}</b></span>
       <span>Q / t<b>{fixed(sampleFlowFor(sim),2)} L/min · {h.remaining} s</b></span><span>{l('latest')}<b>{previous?.id??'—'}</b></span>
     </div>
-    <div className="reading-grid grid grid-cols-3 gap-[5px] mx-0 my-[5px] levels">
+    {compact&&<div className="reading-grid grid grid-cols-4 gap-[5px] mx-0 my-[5px]" data-testid="channels">
+      {channels(sim,hubIndex).map(c=><span key={c.id}>{c.id} · {c.source}<b>{channelState(sim,hubIndex,c.source)}</b></span>)}
+    </div>}
+    {compact&&<div className="reading-grid grid grid-cols-3 gap-[5px] mx-0 my-[5px] levels">
+      <span>{localized(lang,['CO₂ vào, nội suy','Inlet CO₂, interpolated'])}<b>{fixed(previous?.correctedIn)} ppm</b></span><span>{localized(lang,['CO₂ ra','Outlet CO₂'])} {previous?.nodeId}<b>{fixed(previous?.correctedOut)} ppm</b></span>
+      <span>ΔCO₂ ± U<b>{fixed(previous?.delta)} ± {fixed(previous?.uncertainty)} ppm</b></span><span>{localized(lang,['Khí nền thay đổi','Ambient drift'])}<b>{fixed(previous?.reference?.driftPpm,0)} ppm</b></span>
+      <span>{l('measurementQuality')}<b>{previous?previous.quantified?'VALID':'NQ':'—'}</b></span>
+      <span>R CO₂<b>{!previous?'—':!previous.quantified?'NQ':previous.reportedRate===null?localized(lang,['Chưa đo lưu lượng','Flow not measured']):fixed(previous.reportedRate,4)+' g/h'}</b></span>
+    </div>}
+    {compact&&<EnvironmentPanel sim={sim}/>}
+    {compact&&<SessionTable sim={sim}/>}
+    {!compact&&<div className="reading-grid grid grid-cols-3 gap-[5px] mx-0 my-[5px] levels">
       <span>CO₂ IN ideal<b>{fixed(previous?.idealIn)} ppm</b></span><span>CO₂ OUT observed<b>{fixed(previous?.observedOut)} ppm</b></span>
       <span>CO₂ OUT corrected<b>{fixed(previous?.correctedOut)} ppm</b></span><span>ΔCO₂ ± U<b>{fixed(previous?.delta)} ± {fixed(previous?.uncertainty)} ppm</b></span>
       <span>R CO₂<b>{previous?previous.reportedRate===null?'NQ':fixed(previous.reportedRate,4)+' g/h':'—'}</b></span>
       <span>O₂ (v/v)<b>{previous?previous.oxygen===null?'NQ':fixed(previous.oxygen,3)+'%':'—'}</b></span>
-    </div>
+    </div>}
     {previous&&<p className="tiny-heading flex items-center gap-1.5 uppercase">{previous.flags.join(' · ')||'VALID'} · {previous.cal}</p>}
   </section>;
 }
@@ -203,7 +224,7 @@ function Alerts() {
     </div>
     {preview&&<div className="notification-preview flex items-center gap-2 p-[7px] mb-1.5"><Bell size={18}/><span><b>AI-DBAQMS-MBN · {l('simulated')}</b><small>{alerts[0]?alerts[0].nodeId+' · '+describe(alerts[0].rule):l('noEvents')}</small></span></div>}
     {rules&&<div className="rule-grid grid grid-cols-3 gap-[5px] mb-1.5">{checks(s).filter(c=>c.nodeId===owner||c.nodeId==='LOCAL').map(c=><div key={c.rule+c.nodeId}>
-      <span className={c.trip?'error':'success'}>{c.rule} · {c.trip?'TRIGGER':'CLEAR'}</span><b>{describe(c.rule)}</b><small>{c.value} · Δt {c.delay}s · {response(c.rule)}</small>
+      <span className={c.status!=='VALID'?'muted':c.trip?'error':'success'}>{c.rule} · {c.status!=='VALID'?localized(lang,availabilityText[c.status]):c.trip?'TRIGGER':'CLEAR'}</span><b>{describe(c.rule)}</b><small>{c.value} · Δt {c.delay}s · {response(c.rule)}</small>
     </div>)}</div>}
     {!alerts.length&&<p className="muted">{l('noEvents')}</p>}
     <ol className="alert-list">{alerts.slice(0,45).map(a=><li key={a.id}>
@@ -249,9 +270,9 @@ export function Telemetry() {
         <button key={key} onClick={()=>{set('bottomTab',key);set('timeline',true);}} aria-pressed={tab===key&&toggle} className={tab===key&&toggle?'active':''}>
           <Icon size={15}/><span>{l(key)}</span>{key==='alerts'&&active>0&&<i>{active}</i>}
         </button>)}
-      <div className="telemetry-status flex-1 flex items-center gap-[5px] min-w-[9px] justify-end whitespace-nowrap">{tab==='charts'&&<><ListChecks size={13}/><span>{Math.round(ambientCO2(s))} ppm</span></>}</div>
+      <div className="telemetry-status flex-1 flex items-center gap-[5px] min-w-[9px] justify-end whitespace-nowrap">{tab==='charts'&&<><ListChecks size={13}/><span>{fixed(reportedAmbient(s),0)} ppm</span></>}</div>
       <button className="icon-btn" onClick={()=>set('timeline',!toggle)} aria-expanded={toggle} aria-label={toggle?l('hide'):l('expand')}>{toggle?<ChevronDown size={17}/>:<ChevronUp size={17}/>}</button>
     </div>
-    {toggle&&<div className="telemetry-body h-full flex-1 min-h-0">{tab==='charts'?<Chart/>:tab==='hub'?<HubTimeline/>:tab==='events'?<EventPanel/>:tab==='api'?<Api/>:tab==='alerts'?<Alerts/>:<Budget/>}</div>}
+    {toggle&&<div className="telemetry-body h-full flex-1 min-h-0">{tab==='charts'?<Chart/>:tab==='hub'?<HubTimeline/>:tab==='events'?<EventPanel/>:tab==='api'?<Api/>:tab==='alerts'?<Alerts/>:profileOf(s).layout?<ProfileBudget sim={s}/>:<Budget/>}</div>}
   </section>;
 }

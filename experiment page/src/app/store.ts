@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { SCENARIO_SCHEMA, scenarios, type Lang, type Parameter, type Scenario } from '../domain/config';
 import { type Slot } from '../domain/hardware';
-import { advance, initialize, manual, parameter, replacePart, service, setAlert, topology, type Action, type Simulation } from '../domain/simulation';
+import { hardwareProfiles, profileIds, type ProfileId } from '../domain/profiles';
+import { advance, initialize, manual, parameter, recordManual, replacePart, service, setAlert, topology, type Action, type ManualKind, type Simulation } from '../domain/simulation';
 import { decideProposal, dispatchIntent, type Intent } from '../domain/contracts';
 
 export const modes=['assembled','exploded','transparent','xray','section','airflow','biology','gas','electronics','maintenance','isolated','overview'] as const;
@@ -39,13 +40,22 @@ type Store={
   go:(mode:Mode)=>void; frame:(camera:Camera)=>void; focus:(node:string,component:string)=>void; clearPart:()=>void;
   pref:(key:'lang'|'quality'|'reduced'|'shadows',value:string|boolean)=>void;
   toggleLayer:(key:Layer)=>void; layerPreset:(name:string)=>void;
+  profile:(id:ProfileId)=>void; logManual:(node:string,kind:ManualKind,value?:number)=>void;
   load:(scenario:Scenario)=>void; save:(scenario:Scenario)=>void; restart:()=>void; step:(seconds:number)=>void;
   edit:(key:Parameter,value:number)=>void; hardware:(slot:Slot,id:string)=>void; service:(node:string,action:Action,percent:number)=>void;
   resize:(key:'count'|'hubs'|'assign'|'toggle'|'remove',value:string|number,hub?:number)=>void;
   measure:(hub:number,id?:string)=>void; acknowledge:(id:string,resolved:boolean)=>void;
   switchSystem:(name:'pmEnabled'|'room')=>void; intent:(result:Intent)=>void; proposal:(result:NonNullable<Intent['proposal']>,accept:boolean)=>void;
 };
-const start=advance(initialize(scenarios[0]),4*3600);
+const savedProfile=profileIds.find(id=>id===pref('hardwareProfile'))??'standard';
+const open=(scenario:Scenario,profile:ProfileId)=>advance(initialize(scenario,undefined,profile),4*3600);
+const start=open(scenarios[0],savedProfile);
+/** Scenarios that need parts or a scale the profile does not have. */
+export const fitsProfile=(scenario:Scenario,id:ProfileId)=>{
+  const {layout,maxNodes,maxHubs,parts}=hardwareProfiles[id];
+  return !layout||(scenario.count<=maxNodes&&scenario.hubs<=maxHubs&&(parts.pm.length>0||!scenario.pmEnabled)&&!scenario.faults.some(f=>f==='oxygen'||f==='blocked'));
+};
+const cultures=(sim:Simulation)=>sim.nodes.filter(n=>!n.blank).length;
 const savedQuality=pref('quality');
 export const useApp=create<Store>((set,get)=>({
   sim:start,running:true,speed:60,lang:pref('lang')==='en'?'en':'vi',mode:'assembled',explosion:0,animate:0,
@@ -66,12 +76,20 @@ export const useApp=create<Store>((set,get)=>({
     const on=presets[name]??[];
     set({layer:Object.fromEntries(layers.map(k=>[k,on.includes(k)])) as Record<Layer,boolean>});
   },
-  load:(scenario)=>set({sim:initialize(scenario),selectedNode:'BN-001',component:'overview',running:false,mode:'assembled',explosion:0}),
+  profile:(id)=>{
+    if(id===get().sim.hardwareProfile) return;
+    persist('hardwareProfile',id);
+    // A new run is the only way to guarantee that no reading, alert or baseline crosses hardware profiles.
+    set(s=>({sim:open(fitsProfile(s.sim.scenario,id)?s.sim.scenario:scenarios[0],id),selectedNode:'BN-001',component:'overview',
+      mode:s.mode==='isolated'?'assembled':s.mode,cameraRevision:s.cameraRevision+1}));
+  },
+  logManual:(node,kind,value)=>set(s=>({sim:recordManual(s.sim,node,kind,value)})),
+  load:(scenario)=>set(s=>({sim:initialize(scenario,undefined,s.sim.hardwareProfile,cultures(s.sim)),selectedNode:'BN-001',component:'overview',running:false,mode:'assembled',explosion:0})),
   save:(scenario)=>{
     const saved=[...get().saved.filter(s=>s.id!==scenario.id),scenario].slice(-20);
     persist('scenarios',JSON.stringify(saved));set({saved});
   },
-  restart:()=>set(s=>({sim:initialize(s.sim.scenario,s.sim.parts),selectedNode:'BN-001',component:'overview'})),
+  restart:()=>set(s=>({sim:initialize(s.sim.scenario,s.sim.parts,s.sim.hardwareProfile,cultures(s.sim)),selectedNode:'BN-001',component:'overview'})),
   step:(seconds)=>set(s=>({sim:advance(s.sim,seconds)})),
   edit:(key,value)=>set(s=>({sim:parameter(s.sim,key,value)})),
   hardware:(slot,id)=>set(s=>({sim:replacePart(s.sim,slot,id)})),
@@ -84,7 +102,7 @@ export const useApp=create<Store>((set,get)=>({
   }),
   measure:(hub,id)=>set(s=>({sim:manual(s.sim,hub,id)})),
   acknowledge:(id,done)=>set(s=>({sim:setAlert(s.sim,id,done)})),
-  switchSystem:(name)=>set(s=>({sim:{...s.sim,[name]:!s.sim[name]}})),
+  switchSystem:(name)=>set(s=>name==='pmEnabled'&&!hardwareProfiles[s.sim.hardwareProfile].parts.pm.length?s:({sim:{...s.sim,[name]:!s.sim[name]}})),
   intent:(intent)=>set(s=>({sim:dispatchIntent(s.sim,intent)})),
   proposal:(intent,accept)=>set(s=>({sim:decideProposal(s.sim,intent,accept)})),
 }));

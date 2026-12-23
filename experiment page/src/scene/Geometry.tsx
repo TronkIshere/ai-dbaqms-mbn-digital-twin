@@ -4,7 +4,7 @@ import { Html } from '@react-three/drei';
 import { Box3, BoxHelper, BufferAttribute, Color, Curve, CatmullRomCurve3, Group, InstancedMesh, Object3D, TubeGeometry, Vector3, MathUtils } from 'three';
 import { useApp } from '../app/store';
 import { localized } from '../domain/config';
-import { parts } from './parts';
+import { installedParts, parts } from './parts';
 
 export type Point=[number,number,number];
 export const colors={cream:'#d9e1df',metal:'#7e8f94',steel:'#516669',dark:'#223539',sage:'#a3bba2',green:'#2aaf8e',aqua:'#26c9a7',mint:'#a9f0db',orange:'#e0a34d',blue:'#367692',gold:'#c39f59'};
@@ -149,6 +149,7 @@ export function Part({id,owner,p=[0,0,0],offset=[0,0,0],children,hover}:{id:stri
   const center=useMemo(()=>new Vector3(),[]);
   const scene=useThree(s=>s.scene);
   const visible=useApp(s=>s.layer[parts[id]?.layer??'support']);
+  const fitted=useApp(s=>id==='pm'||installedParts(s.sim,owner).includes(id));
   const selected=useApp(s=>s.selectedNode===owner&&s.component===id);
   const mode=useApp(s=>s.mode);
   const lang=useApp(s=>s.lang);
@@ -193,7 +194,7 @@ export function Part({id,owner,p=[0,0,0],offset=[0,0,0],children,hover}:{id:stri
       outline.current?.update();
     }
   });
-  if((!visible&&!inspected)||(mode==='isolated'&&!selected&&!overview)) return null;
+  if(!fitted||(!visible&&!inspected)||(mode==='isolated'&&!selected&&!overview)) return null;
   const activate=(event:ThreeEvent<MouseEvent>)=>{
     if(event.delta>5) return;
     event.stopPropagation();

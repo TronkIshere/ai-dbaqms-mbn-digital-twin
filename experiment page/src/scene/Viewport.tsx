@@ -6,12 +6,13 @@ import type { OrbitControls as Controls } from 'three-stdlib';
 import { Box as BoxIcon, LocateFixed, Radio, SlidersHorizontal, Waves } from 'lucide-react';
 import { useApp } from '../app/store';
 import { localized } from '../domain/config';
-import { ambientCO2, ambientPM, density, flowFor, power, samplingOpen, type Simulation } from '../domain/simulation';
-import { BioNode, Branch, DryFilter, Hub, clusterPosition, hubAt, pmAt, positions } from './Assemblies';
+import { reportedAmbient } from '../domain/observations';
+import { ambientPM, AMBIENT_SOURCE, channels, channelState, density, flowFor, hubId, power, profileOf, reports, samplingOpen, type Simulation } from '../domain/simulation';
+import { BioNode, Branch, ControlLink, DryFilter, Hub, clusterPosition, hubAt, pmAt, positions } from './Assemblies';
 import { Plate, type Point } from './Geometry';
-import { parts } from './parts';
-import { partRoutes } from './routes';
-import { useLabels } from '../app/ui';
+import { partDescription, parts } from './parts';
+import { partRoutes, routeStyles } from './routes';
+import { fixed, useLabels } from '../app/ui';
 
 function canGL() {
   if(new URLSearchParams(location.search).has('2d')) return false;
@@ -107,7 +108,7 @@ function System({sim,hover}:{sim:Simulation;hover:(name:string,owner:string,part
   const detailed=big?[sim.nodes[si]]:sim.nodes;
   const only=mode==='isolated';
   const branches=!big&&!only&&mode!=='exploded'?sim.nodes:
-    partRoutes(selected,component).includes('sample')?sim.nodes.filter(n=>n.id===selected):[];
+    partRoutes(selected,component,sim.hardwareProfile).includes('sample')?sim.nodes.filter(n=>n.id===selected):[];
   return <>
     <color attach="background" args={['#eaf0f1']}/>
     <hemisphereLight args={['#f4ffff','#8da4a4',2.32]}/>
@@ -130,11 +131,13 @@ function System({sim,hover}:{sim:Simulation;hover:(name:string,owner:string,part
       const i=sim.nodes.indexOf(n);
       return <Branch key={n.id} n={n} s={sim} at={big?clusterPosition(i,total):positionsList[i]} hub={extraHub(n.hub)} hover={hover}/>;
     })}
+    {profileOf(sim).controlDriver==='hub'&&!only&&mode!=='exploded'&&sim.nodes.filter(n=>n.blank).map(n=>
+      <ControlLink key={n.id} n={n} at={positionsList[sim.nodes.indexOf(n)]} hub={extraHub(n.hub)} hover={hover}/>)}
     {sim.hubs.map((_,i)=>{
-      const chosen=selected===('HUB-'+String(i+1).padStart(2,'0'));
+      const chosen=selected===hubId(i);
       return (chosen||(!only&&i<(big?1:5)))?<Hub key={i} s={sim} hover={hover} index={i} at={extraHub(i)}/>:null;
     })}
-    {(!only||selected==='PM')&&(!big||sim.pmEnabled||selected==='PM')&&<DryFilter s={sim} hover={hover}/>}
+    {profileOf(sim).parts.pm.length>0&&(!only||selected==='PM')&&(!big||sim.pmEnabled||selected==='PM')&&<DryFilter s={sim} hover={hover}/>}
     {mode==='electronics'&&<gridHelper position={[0,-.04,.2]} args={[10,20,'#6f9c96','#9eaaa8']}/>}
     <CameraRig count={sim.nodes.length}/>
   </>;
@@ -145,15 +148,19 @@ function Diagram({sim}: {sim:Simulation}) {
   const layer=useApp(s=>s.layer);
   const mode=useApp(s=>s.mode);
   const explosion=useApp(s=>s.explosion);
+  const lang=useApp(s=>s.lang);
+  const compact=profileOf(sim).sampling.ambientChannel;
   return <div className={'diagram '+(mode==='xray'?'diagram-xray':'')} data-testid="diagram">
     <div className="diagram-title"><BoxIcon size={16}/>{l('fallback')}</div>
     <div className="diagram-grid flex justify-center flex-wrap gap-[9px] max-w-187.5 overflow-auto p-[5px] min-h-10" style={{gap:10+explosion*10}}>
       {layer.containers&&sim.nodes.slice(0,sim.nodes.length>10?100:8).map(n=><button key={n.id} className={'diagram-node grid place-items-center gap-[3px] min-w-18 min-h-[73px] p-[5px] '+(n.blank?'control':'')}
         aria-label={n.id} onClick={()=>focus(n.id,'overview')} style={{transform:'translateY('+(-explosion*((Number(n.id.slice(3))%3)*8))+'px)'}}>
-        <span><Waves size={20}/></span><b>{n.id}</b><small>{n.blank?l('blank'):flowFor(sim,n).toFixed(2)+' L/min'}</small>
+        <span><Waves size={20}/></span><b>{n.id}</b><small>{n.blank?l('blank'):compact?l('algae'):flowFor(sim,n).toFixed(2)+' L/min'}</small>
         {layer.sampling&&<small>{samplingOpen(sim,n)?l('sampleOpen'):l('sampleClosed')}</small>}
       </button>)}
     </div>
+    {compact&&layer.hub&&<div className="diagram-grid flex justify-center flex-wrap gap-[9px] p-[5px]" data-testid="diagram-channels">{channels(sim,0).map(c=><span key={c.id}><b>{c.id}</b> {c.source===AMBIENT_SOURCE?localized(lang,['Môi trường','Ambient']):c.source} · {channelState(sim,0,c.source)}</span>)}</div>}
+    {compact&&layer.wiring&&<small>{localized(lang,routeStyles.drive.label)}</small>}
     {layer.hub&&<button className="diagram-hub px-2.5 py-[7px]" onClick={()=>focus('HUB-01','hub')}><Radio size={18}/> HUB-01 · {sim.hubs[0].phase}</button>}
   </div>;
 }
@@ -172,6 +179,8 @@ export function Viewport() {
   const move=useCallback((name:string,owner:string,part:string)=>setHover({name,owner,part}),[]);
   const node=sim.nodes.find(n=>n.id===hover.owner);
   const detail=parts[hover.part];
+  const profile=profileOf(sim);
+  const cultures=sim.nodes.filter(n=>!n.blank).length;
   const q=quality==='low'?1:quality==='high'?1.75:1.35;
   return <div className="viewport relative flex-1 min-h-0 isolate overflow-hidden" aria-label={l('scene')} tabIndex={0} onKeyDown={event=>{
     if(event.target!==event.currentTarget) return;
@@ -190,7 +199,7 @@ export function Viewport() {
     <div className="viewport-title absolute left-[17px] top-4.5 pointer-events-none">
       <div className="scene-kicker uppercase flex items-center gap-1.5"><span className="status-dot" />{l('liveModel')}</div>
       <h2>{l('assemblyTitle')}</h2>
-      <p>{sim.nodes.length} Bio-Node{sim.nodes.length===1?'':'s'} <span> / </span> {sim.hubs.length} Measurement Hub{sim.hubs.length===1?'':'s'}</p>
+      <p>{profile.layout?<>{localized(lang,profile.label)}: {cultures} Bio-Node <span> / </span> 1 Control Node</>:<>{sim.nodes.length} Bio-Node{sim.nodes.length===1?'':'s'}</>} <span> / </span> {sim.hubs.length} Measurement Hub{sim.hubs.length===1?'':'s'}</p>
     </div>
     <div className="view-indicator absolute top-[17px] right-[13px] flex gap-1.5 items-center px-[7px] py-[5px] pointer-events-none"><BoxIcon size={14}/>{l(mode)}</div>
     <div className="view-presets absolute right-[13px] top-[57px] grid gap-[3px] p-[3px]">
@@ -199,15 +208,17 @@ export function Viewport() {
       <button title={l('xray')} aria-label={l('xray')} aria-pressed={mode==='xray'} onClick={()=>go(mode==='xray'?'assembled':'xray')}><SlidersHorizontal size={16}/></button>
     </div>
     <div className="scene-hud">
-      <div><span className="legend-line w-3.5 h-0.5 intake"/>{l('legendAir')}</div>
-      <div><span className="legend-line w-3.5 h-0.5 gas"/>{l('legendGas')}</div>
+      {profile.sampling.ambientChannel?(['supply','vent','sample','ambient','post','drive'] as const).map(r=><div key={r}><span className="legend-line w-3.5 h-0.5" style={{background:routeStyles[r].color}}/>{localized(lang,routeStyles[r].label)}</div>):<>
+        <div><span className="legend-line w-3.5 h-0.5 intake"/>{l('legendAir')}</div>
+        <div><span className="legend-line w-3.5 h-0.5 gas"/>{l('legendGas')}</div>
+      </>}
       <div><span className="legend-line w-3.5 h-0.5 liquid"/>{l('legendLiquid')}</div>
     </div>
     <div className="hud-values">
-      <span>CO₂ <b>{Math.round(ambientCO2(sim))}</b> ppm</span>
-      <span>PM₂.₅ <b>{ambientPM(sim).toFixed(0)}</b> µg/m³</span>
-      <span><b>{power(sim).toFixed(1)}</b> W</span>
+      <span>CO₂ <b>{fixed(reportedAmbient(sim),0)}</b> ppm</span>
+      {profile.parts.pm.length>0&&<span>PM₂.₅ <b>{ambientPM(sim).toFixed(0)}</b> µg/m³</span>}
+      {!profile.layout&&<span><b>{power(sim).toFixed(1)}</b> W</span>}
     </div>
-    {hover.name&&detail&&<div className="hover-detail absolute bottom-12 left-3.5 max-w-[min(238px,70%)] px-2.5 py-[9px] pointer-events-none"><b>{hover.name}</b><small>{hover.owner} {node?'· '+(node.blank?l('blank'):density(node).toFixed(2)+' g/L'):''}</small><p>{localized(lang,detail.description)}</p></div>}
+    {hover.name&&detail&&<div className="hover-detail absolute bottom-12 left-3.5 max-w-[min(238px,70%)] px-2.5 py-[9px] pointer-events-none"><b>{hover.name}</b><small>{hover.owner} {node?'· '+(node.blank?l('blank'):reports(sim,node,'culture_model')?density(node).toFixed(2)+' g/L':l('algae')):''}</small><p>{localized(lang,partDescription(hover.part,sim.hardwareProfile,hover.owner)??detail.description)}</p></div>}
   </div>;
 }

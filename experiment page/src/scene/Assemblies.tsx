@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Html } from '@react-three/drei';
 import { useApp } from '../app/store';
 import { localized } from '../domain/config';
-import { density, flowFor, lightFor, particleFilter, sampleFlowFor, samplingOpen, valveAt, type Node, type Simulation } from '../domain/simulation';
+import { AMBIENT_SOURCE, channels, channelState, density, flowFor, hubId, lightFor, particleFilter, reports, sampleFlowFor, samplingOpen, type Node, type Simulation } from '../domain/simulation';
 import { Board, Box, Cylinder, Motor, Part, Plate, Suspension, Tube, Valve, colors, type Point } from './Geometry';
 import { partRoutes, routeStyles } from './routes';
 
@@ -35,7 +35,8 @@ export function BioNode({node,s,at,hover}:{node:Node;s:Simulation;at:Point;hover
   const water=useApp(a=>a.layer.water||a.mode==='biology');
   const selectedNode=useApp(a=>a.selectedNode===node.id);
   const selectedPart=useApp(a=>a.selectedNode===node.id?a.component:'');
-  const routes=partRoutes(node.id,selectedPart);
+  const compact=s.hardwareProfile!=='standard';
+  const routes=partRoutes(node.id,selectedPart,s.hardwareProfile,node.blank);
   const inspectingHeadspace=useApp(a=>a.selectedNode===node.id&&a.component==='headspace');
   const alert=s.alerts.some(a=>a.nodeId===node.id&&!a.recovered&&a.severity!=='info');
   const section=mode==='section';
@@ -57,6 +58,8 @@ export function BioNode({node,s,at,hover}:{node:Node;s:Simulation;at:Point;hover
   const cables=useMemo<Point[]>(()=>[[.82,.26,.58],[.78,.34,.55],[.70,.31,.14],[.75,.41,-.3],[.70,1.59,-.40]],[]);
   return <group position={at}>
     {routes.includes('aeration')&&[airIn,aeration,exhaust].map((points,i)=><Tube key={i} trace points={points} color={routeStyles.aeration.color} radius={.034}/>)}
+    {routes.includes('supply')&&[airIn,aeration].map((points,i)=><Tube key={i} trace points={points} color={routeStyles.supply.color} radius={.034}/>)}
+    {routes.includes('vent')&&<Tube trace points={exhaust} color={routeStyles.vent.color} radius={.034}/>}
     {routes.includes('power')&&<Tube trace points={cables} color={routeStyles.power.color} radius={.023}/>}
     <Part id="frame" {...item} offset={[0,-.32,0]}>
       <Plate width={2.18} depth={1.55} height={.13} p={[0,.075,.05]} color={selectedNode?'#bdcfcd':'#c2ceca'}/>
@@ -104,16 +107,19 @@ export function BioNode({node,s,at,hover}:{node:Node;s:Simulation;at:Point;hover
       <Cylinder r={.024} height={.076} p={[0,-.11+Math.min(flow,.19),.055]} color="#f3f1d6"/>
     </Part>
     <Part id="intake" {...item} offset={[-.55,.11,0]}>
-      <Tube points={airIn} color="#799796" radius={.037} flow={flow>0?{speed:flow*.33,count:6,color:colors.aqua}:undefined}/>
+      <Tube points={airIn} color={compact?routeStyles.supply.color:'#799796'} radius={.037} flow={flow>0?{speed:flow*.33,count:6,color:colors.aqua}:undefined}/>
       <Cylinder p={[-1.13,.32,.61]} r={.083} height={.092} rotation={[Math.PI/2,0,0]} color="#a4b6b2"/>
     </Part>
     <Part id="diffuser" {...item}>
-      <Tube points={aeration} color="#5e9d98" radius={.029} flow={flow>0?{speed:flow*.24,color:colors.mint,count:9}:undefined}/>
+      <Tube points={aeration} color={compact?routeStyles.supply.color:'#5e9d98'} radius={.029} flow={flow>0?{speed:flow*.24,color:colors.mint,count:9}:undefined}/>
       <Cylinder p={[0,.27,.04]} r={.18} height={.045} color="#a9b7a6"/>
     </Part>
     <Part id="exhaust" {...item} offset={[.28,.37,0]}>
-      <Tube points={exhaust} color="#6d9593" radius={.038} flow={flow>0?{speed:flow*.37,color:colors.aqua,count:7}:undefined}/>
+      <Tube points={exhaust} color={compact?routeStyles.vent.color:'#6d9593'} radius={.038} flow={flow>0?{speed:flow*.37,color:colors.aqua,count:7}:undefined}/>
       <Cylinder r={.060} height={.063} color="#77918c" p={[.75,1.94,.30]} rotation={[Math.PI/2,0,0]}/>
+    </Part>
+    <Part id="liquidPort" {...item} p={[-radius-.04,.52,.12]} offset={[-.42,.2,.2]}>
+      <Cylinder r={.034} height={.2} rotation={[0,0,Math.PI/2]} color="#6b8f98"/><Cylinder r={.052} height={.05} p={[-.11,0,0]} rotation={[0,0,Math.PI/2]} color="#367692"/>
     </Part>
     <Part id="check" {...item} p={[-.58,.48,.17]} offset={[-.38,.28,0]}><Valve state={flow>0?'OPEN':'CLOSED'}/></Part>
     <Part id="led" {...item} offset={[.60,.24,-.50]}>
@@ -157,14 +163,15 @@ export function BioNode({node,s,at,hover}:{node:Node;s:Simulation;at:Point;hover
       </button>
     </Html>}
     {(maintenance||mode==='maintenance')&&<Html position={[.7,1.05,.26]} center zIndexRange={[9,1]}><span className={'maint-marker '+(alert?'alert':'')}>!</span></Html>}
-    {dimension&&<Html position={[-.54,1.14,.67]} center zIndexRange={[7,1]}><span className="dim-label px-1 py-px whitespace-nowrap">{node.volume.toFixed(2)} L</span></Html>}
+    {dimension&&reports(s,node,'water_level_sensor')&&<Html position={[-.54,1.14,.67]} center zIndexRange={[7,1]}><span className="dim-label px-1 py-px whitespace-nowrap">{node.volume.toFixed(2)} L</span></Html>}
   </group>;
 }
 
 export function Hub({s,hover,at=hubAt,index=0}:{s:Simulation;hover:Hover;at?:Point;index?:number}) {
-  const id='HUB-'+String(index+1).padStart(2,'0');
+  const id=hubId(index);
+  const compact=s.hardwareProfile!=='standard';
   const selectedPart=useApp(a=>a.selectedNode===id?a.component:'');
-  const routes=partRoutes(id,selectedPart);
+  const routes=partRoutes(id,selectedPart,s.hardwareProfile);
   const layer=useApp(a=>a.layer.hub||(a.selectedNode===id&&a.component!=='hub'&&a.component!=='overview'));
   const labels=useApp(a=>a.layer.labels);
   const mode=useApp(a=>a.mode);
@@ -174,10 +181,16 @@ export function Hub({s,hover,at=hubAt,index=0}:{s:Simulation;hover:Hover;at?:Poi
   const item={hover,owner:id};
   const gasLine=useMemo<Point[]>(()=>[[-.83,.35,-.10],[-.4,.35,-.10],[-.12,.40,-.11],[.12,.38,.02],[.40,.36,.15],[.77,.31,.16],[1.08,.30,.08]],[]);
   const cables=useMemo<Point[]>(()=>[[.78,.37,-.12],[.70,.44,-.29],[.56,.43,-.42],[.19,.40,-.45],[-.24,.33,-.46],[-.56,.34,-.32]],[]);
+  const intake=useMemo<Point[]>(()=>[[-1.62,.96,-.95],[-1.62,.5,-.95],[-1.45,.28,-.72],[-1.05,.30,-.42],[-.79,.36,-.23]],[]);
   if(!layer||!h) return null;
+  // One chamber serves every channel, so gas moves in the intake only while its own valve is open.
+  const ambientOpen=channelState(s,index,AMBIENT_SOURCE)==='OPEN'&&sampleFlowFor(s)>0;
+  const before=compact?gasLine.slice(0,4):gasLine,after=gasLine.slice(3);
   const opacity=mode==='xray'||mode==='section'||mode==='electronics'?.13:mode==='transparent'?.25:.48;
   return <group position={at}>
-    {routes.includes('sample')&&<Tube trace points={gasLine} color={routeStyles.sample.color} radius={.027}/>}
+    {routes.includes('sample')&&<Tube trace points={before} color={routeStyles.sample.color} radius={.027}/>}
+    {routes.includes('ambient')&&<Tube trace points={intake} color={routeStyles.ambient.color} radius={.027}/>}
+    {routes.includes('post')&&<Tube trace points={after} color={routeStyles.post.color} radius={.027}/>}
     {routes.includes('power')&&<Tube trace points={cables} color={routeStyles.power.color} radius={.023}/>}
     <Part id="housing" {...item} offset={[0,-.23,0]}>
       <Plate width={2.30} depth={1.55} height={.15} p={[0,.10,0]} color="#9facad"/>
@@ -196,9 +209,21 @@ export function Hub({s,hover,at=hubAt,index=0}:{s:Simulation;hover:Hover;at?:Poi
       {[-1,1].map(z=><Box key={z} p={[0,-.22,z*.704]} size={[2.22,.48,.02]} color="#c8ded9" opacity={opacity*.7} pickable={false}/>)}
     </Part>
     <Part id="valve" {...item} p={[-.79,.36,-.23]} offset={[-.59,.5,-.40]}>
-      {Array.from({length:Math.min(5,s.nodes.filter(n=>n.hub===index).length)},(_,i)=>
-        <group key={i} position={[i*.23,0,0]}><Valve state={valveAt(s,s.nodes.filter(n=>n.hub===index)[i])}/></group>)}
+      {channels(s,index).slice(0,5).map((c,i)=><group key={c.id} position={[i*.23,0,0]}><Valve state={channelState(s,index,c.source)}/></group>)}
     </Part>
+    <Part id="ambientIntake" {...item} offset={[-.35,.2,-.2]}>
+      <Tube points={intake} color={routeStyles.ambient.color} radius={.02} flow={ambientOpen?{speed:sampleFlowFor(s)*1.2,color:'#dcbcf0',count:14}:undefined}/>
+      <Cylinder r={.075} r2={.045} height={.09} p={[-1.62,1.0,-.95]} color="#6f5688"/><Cylinder r={.022} height={.9} p={[-1.62,.5,-.99]} color="#7e8f94"/>
+    </Part>
+    <Part id="sensorFilter" {...item} offset={[-.2,.5,.1]}>
+      <Tube points={before} color={routeStyles.sample.color} radius={.02} flow={compact&&valveOpen?{speed:sampleFlowFor(s)*1.5,color:ambientOpen?'#dcbcf0':'#ffe2a4',count:9}:undefined}/>
+      <Cylinder r={.066} height={.13} rotation={[0,0,Math.PI/2]} p={[-.36,.36,-.10]} color="#d8dccb"/>
+    </Part>
+    <Part id="hubCO2" {...item} p={[-.10,.56,.12]} offset={[-.22,.74,.60]}>
+      <group scale={.47}><Board color="#587a6d"/></group><Box size={[.11,.074,.10]} p={[0,.054,.01]} color="#cbd1c1"/>
+    </Part>
+    <Part id="hubTRH" {...item} p={[.18,.56,.12]} offset={[.24,.74,.60]}><group scale={.38}><Board color="#4d7391"/></group></Part>
+    <Part id="buck" {...item} p={[.23,.39,-.41]} offset={[.15,.78,-.49]}><group scale={.4}><Board color="#508d90"/></group></Part>
     <Part id="trap" {...item} p={[-.73,.43,.25]} offset={[-.44,.60,.36]}>
       <Cylinder r={.113} height={.28} color="#cee7e2" opacity={.63}/>
       <Cylinder r={.125} height={.043} color="#7a9996" p={[0,.14,0]}/>
@@ -227,7 +252,7 @@ export function Hub({s,hover,at=hubAt,index=0}:{s:Simulation;hover:Hover;at?:Poi
     </Part>
     <Part id="flow" {...item} p={[.42,.48,.10]} offset={[.3,.62,.62]}><Cylinder r={.04} height={.24} color="#9ecbba" rotation={[0,0,Math.PI/2]}/></Part>
     <Part id="exhaust" {...item} offset={[.18,.2,.10]}>
-      <Tube points={gasLine} color={valveOpen?'#ad945c':'#6a8c85'} radius={.02}
+      <Tube points={compact?after:gasLine} color={compact?routeStyles.post.color:valveOpen?'#ad945c':'#6a8c85'} radius={.02}
         flow={valveOpen?{speed:sampleFlowFor(s)*1.5,color:'#ffe2a4',count:14}:undefined}/>
     </Part>
     {labels&&mode!=='isolated'&&<Html position={[0,1.09,0]} center zIndexRange={[8,1]}>
@@ -290,6 +315,19 @@ export function Branch({s,n,at,hub,hover}:{s:Simulation;n:Node;at:Point;hub:Poin
   return <>
     <Part id="sampleLine" owner={n.id} hover={hover}><Tube points={points} color={color} radius={.018}
       flow={samplingOpen(s,n)?{speed:sampleFlowFor(s)*.84,color:'#f5cf83',count:20}:undefined}/></Part>
-    {partRoutes(n.id,selectedPart).includes('sample')&&<Tube trace points={points} color={routeStyles.sample.color} radius={.028}/>}
+    {partRoutes(n.id,selectedPart,s.hardwareProfile,n.blank).includes('sample')&&<Tube trace points={points} color={routeStyles.sample.color} radius={.028}/>}
+  </>;
+}
+/** LED and pump drive of a Control vessel that has no controller of its own. */
+export function ControlLink({n,at,hub,hover}:{n:Node;at:Point;hub:Point;hover:Hover}) {
+  const selectedPart=useApp(a=>a.selectedNode===n.id?a.component:'');
+  const hubPart=useApp(a=>a.selectedNode===hubId(n.hub)?a.component:'');
+  const traced=partRoutes(n.id,selectedPart,'costOptimized',true).includes('drive')||partRoutes(hubId(n.hub),hubPart,'costOptimized').includes('drive');
+  const points=useMemo<Point[]>(()=>[
+    [hub[0]+.66,.42,hub[2]-.32],[hub[0]+.72,.24,hub[2]-.95],[(hub[0]+at[0])/2+.75,.13,(hub[2]+at[2])/2],[at[0]+.95,.2,at[2]+.62],[at[0]+.79,.53,at[2]+.34],[at[0]+.70,1.2,at[2]-.40],
+  ],[at,hub]);
+  return <>
+    <Part id="controlLink" owner={n.id} hover={hover}><Tube points={points} color={routeStyles.drive.color} radius={.014}/></Part>
+    {traced&&<Tube trace points={points} color={routeStyles.drive.color} radius={.024}/>}
   </>;
 }

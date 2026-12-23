@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react';
 import { Box, ChevronDown, ChevronRight, CircleDot, CircuitBoard, Download, FlaskConical, Layers3, ListTree, Minus, Plus, Radio, Search, Upload, X } from 'lucide-react';
-import { useApp, layers } from './store';
+import { fitsProfile, useApp, layers } from './store';
 import { localized, SCENARIO_SCHEMA, scenarios } from '../domain/config';
-import { hardware } from '../domain/hardware';
-import { activeAlerts } from '../domain/simulation';
+import { hardware, type Slot } from '../domain/hardware';
+import { activeAlerts, canRemove, hubId, profileOf } from '../domain/simulation';
 import { currency, download, useLabels } from './ui';
-import { hubParts, nodeParts, parts, pmParts } from '../scene/parts';
+import { installedParts, parts } from '../scene/parts';
 
 function Tree({onClose}:{onClose:()=>void}) {
   const s=useApp(a=>a.sim);
@@ -17,10 +17,12 @@ function Tree({onClose}:{onClose:()=>void}) {
   const l=useLabels();
   const [open,setOpen]=useState<string[]>([]);
   const [filter,setFilter]=useState('');
-  const groups=[...s.nodes.map(n=>({id:n.id,title:n.blank?l('blank'):l('algae'),components:nodeParts.filter(id=>id!=='adc'||s.parts.ph==='ph-analog'),color:n.blank?'control':!n.active?'idle':'',
+  const {layout,maxNodes,maxHubs,parts:kit}=profileOf(s);
+  const sizes=layout?Array.from({length:layout.algae[1]-layout.algae[0]+1},(_,i)=>layout.algae[0]+1+i):[1,3,5,20,100];
+  const groups=[...s.nodes.map(n=>({id:n.id,title:n.blank?l('blank'):l('algae'),components:installedParts(s,n.id).filter(id=>id!=='adc'||s.parts.ph==='ph-analog'),color:n.blank?'control':!n.active?'idle':'',
     fault:activeAlerts(s).some(a=>a.nodeId===n.id&&a.severity!=='info')})),
-    ...s.hubs.map((_,i)=>({id:'HUB-'+String(i+1).padStart(2,'0'),title:l('sharedHub'),components:hubParts,color:'instrument',fault:s.hubs[i].phase==='ERROR'})),
-    {id:'PM',title:l('dryBranch'),components:pmParts,color:'pm',fault:false}];
+    ...s.hubs.map((_,i)=>({id:hubId(i),title:l('sharedHub'),components:kit.hub,color:'instrument',fault:s.hubs[i].phase==='ERROR'})),
+    ...(kit.pm.length?[{id:'PM',title:l('dryBranch'),components:kit.pm,color:'pm',fault:false}]:[])];
   const matches=groups.filter(g=>[g.id,g.title,...g.components.map(id=>localized(lang,parts[id].name))].some(k=>k.toLowerCase().includes(filter.toLowerCase())));
   const pick=(id:string,part:string)=>{focus(id,part);onClose();};
   return <>
@@ -50,13 +52,13 @@ function Tree({onClose}:{onClose:()=>void}) {
     </div>
     <div className="network-panel mt-auto px-[13px] pt-[11px] pb-[13px]">
       <div className="tiny-heading flex items-center gap-1.5 uppercase">{l('network')}<span>{s.nodes.length} N</span></div>
-      <div className="network-pills mx-0 my-[9px] grid grid-cols-[repeat(5,1fr)] gap-1">{[1,3,5,20,100].map(n=><button key={n} aria-label={n+' Bio-Node'} aria-pressed={s.nodes.length===n} onClick={()=>resize('count',n)}>{n}</button>)}</div>
+      <div className="network-pills mx-0 my-[9px] grid grid-cols-[repeat(5,1fr)] gap-1">{sizes.map(n=><button key={n} className={layout?'col-span-2 whitespace-nowrap':''} aria-label={layout?(n-1)+' Bio-Node + 1 Control':n+' Bio-Node'} aria-pressed={s.nodes.length===n} onClick={()=>resize('count',n)}>{layout?(n-1)+' + Control':n}</button>)}</div>
       <div className="network-links flex items-center gap-1 mb-1.5">
-        <button title={l('removeNode')} onClick={()=>resize('remove',selectedNode)} disabled={s.nodes.length<=1||!s.nodes.some(n=>n.id===selectedNode)}><Minus size={13}/></button>
-        <button title={l('addNode')} onClick={()=>resize('count',s.nodes.length+1)} disabled={s.nodes.length>=100}><Plus size={13}/></button>
-        <label>{l('hubs')} <input aria-label={l('hubs')} type="number" min={1} max={Math.min(20,s.nodes.length)} value={s.hubs.length} onChange={e=>resize('hubs',e.target.valueAsNumber)}/></label>
+        <button title={l('removeNode')} onClick={()=>resize('remove',selectedNode)} disabled={!canRemove(s,selectedNode)}><Minus size={13}/></button>
+        <button title={l('addNode')} onClick={()=>resize('count',s.nodes.length+1)} disabled={s.nodes.length>=maxNodes}><Plus size={13}/></button>
+        <label>{l('hubs')} <input aria-label={l('hubs')} type="number" min={1} max={Math.min(maxHubs,s.nodes.length)} disabled={maxHubs===1} value={s.hubs.length} onChange={e=>resize('hubs',e.target.valueAsNumber)}/></label>
       </div>
-      <small>{l('configNote')}</small>
+      <small>{layout?localized(lang,['Một hoặc hai bình tảo dùng chung một Control và một Hub.','One or two cultures share one Control and one Hub.']):l('configNote')}</small>
     </div>
   </>;
 }
@@ -90,7 +92,7 @@ function Scenarios() {
     <h2>{l('chooseScenario')}</h2>
     <p className="muted">{localized(lang,sim.scenario.description)}</p>
     <div className="scenario-list grid mx-0 my-[9px] gap-[3px]">
-      {[...scenarios,...saved].map(item=><button key={item.id} className={item.id===sim.scenario.id?'active':''}
+      {[...scenarios,...saved].filter(item=>fitsProfile(item,sim.hardwareProfile)).map(item=><button key={item.id} className={item.id===sim.scenario.id?'active':''}
         onClick={()=>{setError('');load(item);}}><CircleDot size={13}/><span>{localized(lang,item.label)}</span></button>)}
     </div>
     <label className="field-label">{l('profileName')}<input value={title} maxLength={120} onChange={e=>setTitle(e.target.value)} /></label>
@@ -103,6 +105,7 @@ function Scenarios() {
         try {
           if(file.size>100000) throw new Error('Size');
           const item=SCENARIO_SCHEMA.parse(JSON.parse(await file.text()));
+          if(!fitsProfile(item,sim.hardwareProfile)) throw new Error('Profile');
           save(item);load(item);setError('');
         } catch {setError(l('invalidScenario'));}
       }}/>
@@ -118,18 +121,22 @@ function Catalog() {
   const node=useApp(s=>s.selectedNode);
   const s=useApp(s=>s.sim);
   const [filter,setFilter]=useState('');
+  const owners=[...new Set([node,...s.nodes.map(n=>n.id),...s.hubs.map((_,i)=>hubId(i)),'PM'])];
+  const place=(slot:string)=>owners.flatMap(owner=>installedParts(s,owner).filter(id=>parts[id].slot===slot).map(id=>[owner,id] as const))[0];
+  // A fixed profile lists only the options it installs. Its prices live in the budget tab.
+  const fixedKit=profileOf(s).selection;
+  const items=hardware.filter(h=>h.name.toLowerCase().includes(filter.toLowerCase())&&(!fixedKit||(fixedKit[h.slot as Slot]===h.id&&place(h.slot))));
   return <div className="side-content p-3.5 min-h-0 flex-1">
     <h2>{l('catalog')}</h2>
     <label className="search-row flex gap-[7px] items-center px-2 py-0 min-h-[33px]"><Search size={15}/><input value={filter} onChange={e=>setFilter(e.target.value)} aria-label={l('catalog')} placeholder="SCD41, ESP32…"/></label>
-    <div className="catalog-list grid mx-0 my-[9px] gap-[3px]">{hardware.filter(h=>h.name.toLowerCase().includes(filter.toLowerCase())).map(h=>
+    <div className="catalog-list grid mx-0 my-[9px] gap-[3px]">{items.map(h=>
       <button key={h.id} onClick={()=>{
-        const part=Object.entries(parts).find(([,p])=>p.slot===h.slot)?.[0];
-        if(!part) {
+        const target=place(h.slot);
+        if(!target) {
           useApp.getState().set('bottomTab','bom');useApp.getState().set('timeline',true);return;
         }
-        const owner=hubParts.includes(part)&&!nodeParts.includes(part)?'HUB-01':pmParts.includes(part)&&!nodeParts.includes(part)?'PM':s.nodes.find(x=>x.id===node)?.id??s.nodes[0].id;
-        focus(owner,part);
-      }}><CircuitBoard size={15}/><span><b>{h.name}</b><small>{h.maker} · {currency(h.cost)}</small></span><ChevronRight size={14}/></button>)}
+        focus(...target);
+      }}><CircuitBoard size={15}/><span><b>{h.name}</b><small>{h.maker}{fixedKit?'':' · '+currency(h.cost)}</small></span><ChevronRight size={14}/></button>)}
     </div>
   </div>;
 }

@@ -1,5 +1,8 @@
 import type { Pair } from '../domain/config';
 import type { Slot } from '../domain/hardware';
+import type { ProfileId } from '../domain/profiles';
+import { hardwareProfiles, nodeParts, hubParts, pmParts } from '../domain/profiles';
+import { AMBIENT_SOURCE, type Simulation } from '../domain/simulation';
 import type { Layer } from '../app/store';
 type Item={name:Pair; description:Pair; layer:Layer; slot?:Slot; source:string; inOut?:string};
 const item=(name:Pair,description:Pair,layer:Layer, source:string,slot?:Slot,inOut?:string):Item=>({name,description,layer,source,slot,inOut});
@@ -40,12 +43,41 @@ export const parts:Record<string,Item>={
   mux:item(['Mux TCA9548A','TCA9548A mux'],['Tách các thiết bị I²C trùng địa chỉ; không đổi đường khí.','Isolates duplicate I²C addresses without altering gas flow.'],'electronics','02.03 / 09.03','mux'),
   samplePump:item(['Bơm lấy mẫu','Sampling pump'],['Kéo khí qua manifold, bẫy giọt và buồng đo.','Pulls gas through manifold, trap and chamber.'],'pumps','02.14 / 04.06','samplePump'),
   trap:item(['Bẫy ngưng tụ','Condensate trap'],['Giảm nguy cơ khí ẩm và giọt nước vào cảm biến.','Reduces condensation and droplet exposure at gas sensors.'],'sampling','02.27 / 04.05','trap'),
+  liquidPort:item(['Cổng lấy mẫu dịch','Liquid sample port'],['Lấy mẫu để đo pH, OD thủ công. Dùng chung để bổ sung dịch, không có van xả đáy.','Draws samples for manual pH and OD and doubles as the refill port. There is no drain valve.'],'containers','23/12/2026 cost plan'),
+  controlLink:item(['Dây điều khiển từ Hub','Drive wiring from Hub'],['ESP32 của Hub điều khiển LED và bơm sục của Control qua driver. Control không có vi điều khiển riêng.','The Hub ESP32 drives the Control LED and pump through drivers. The Control has no controller of its own.'],'wiring','23/12/2026 cost plan',undefined,'HUB-01 ESP32 → driver → LED, pump'),
+  hubCO2:item(['Cảm biến CO₂ dùng chung','Shared CO₂ sensor'],['Một SCD41 đo tuần tự mọi kênh. Khí vào được nội suy từ hai lượt đo môi trường.','One SCD41 measures every channel in turn. Inlet gas is interpolated from two ambient sessions.'],'sensors','02.04 / 23/12/2026 cost plan','co2'),
+  hubTRH:item(['Cảm biến T/RH của khí mẫu','Sample gas T/RH sensor'],['Một SHT31 đo nhiệt độ và độ ẩm trong buồng. Số đọc sau đường ống có thể khác không khí bên ngoài.','One SHT31 measures chamber temperature and humidity. Readings after the tubing can differ from outside air.'],'sensors','02.06 / 23/12/2026 cost plan','ambient'),
+  sensorFilter:item(['Lọc bảo vệ cảm biến','Sensor protection filter'],['Giữ bụi và giọt nhỏ trước buồng đo.','Stops dust and fine droplets ahead of the chamber.'],'filters','23/12/2026 cost plan'),
+  ambientIntake:item(['Đầu lấy khí môi trường','Ambient air intake'],['Kênh riêng qua van chọn vào Hub, đặt gần đầu cấp khí của các bình. Đây là phần lấy mẫu của giám sát môi trường.','Separate channel through a selector valve, placed near the vessel air intakes. It is the sampling end of environment monitoring.'],'sampling','23/12/2026 cost plan',undefined,'Ambient → valve → chamber'),
   pm:item(['Nhánh lọc hạt khô','Dry particulate branch'],['Đường khí lọc HEPA riêng, đo PM trước và sau.','Separate HEPA airflow with upstream and downstream PM monitoring.'],'filters','02.24 / 04.10'),
   prefilter:item(['Lưới lọc sơ cấp','Prefilter'],['Bảo vệ lõi lọc hạt và quạt.','Protects the filter element and blower.'],'filters','02.24'),
   filter:item(['Lõi HEPA','HEPA element'],['Giữ hạt trong nhánh khí riêng.','Captures particles in the separate dry branch.'],'filters','02.24 / 04.10','filter'),
   fan:item(['Quạt lọc khí','Dry branch blower'],['Tạo lưu lượng qua cụm lọc hạt.','Drives the particulate filtration flow.'],'pumps','02.24','fan'),
   pmSensor:item(['Cảm biến PM','Particulate sensor'],['Theo dõi nồng độ hạt đầu vào và đầu ra.','Reports upstream and downstream particulate concentration.'],'sensors','02.22','pmSensor'),
 };
-export const nodeParts=['vessel','lid','liquid','headspace','intake','pump','flow','check','diffuser','exhaust','sampleLine','led','ambient','temperature','level','light','lab','mcu','buck','driver','adc','power','wiring','frame'];
-export const hubParts=['housing','hubCover','valve','trap','chamber','co2in','co2out','o2','flow','samplePump','mcu','mux','driver','power','wiring','exhaust'];
-export const pmParts=['prefilter','pmSensor','filter','fan','exhaust'];
+export { nodeParts, hubParts, pmParts };
+/** Parts installed on an assembly. The tree, pickers and 3D scene all read this list. */
+export function installedParts(s:Simulation,owner:string):string[] {
+  const {parts}=hardwareProfiles[s.hardwareProfile];
+  if(owner==='PM') return parts.pm;
+  if(owner.startsWith('HUB-')) return parts.hub;
+  const node=s.nodes.find(n=>n.id===owner);
+  return !node?[]:node.blank?parts.control:parts.algae;
+}
+const compactText:Record<string,Pair>={
+  mcu:['Đọc DS18B20, BH1750, điều khiển LED và bơm của bình tảo, gửi telemetry MQTT.','Reads DS18B20 and BH1750, drives culture LED and pump, and emits MQTT telemetry.'],
+  lid:['Nắp tháo được với cổng khí và cổng lấy mẫu dịch.','Removable lid with gas and liquid ports.'],
+  valve:['Mỗi kênh có một van thường đóng. Chỉ một van mở tại một thời điểm.','One normally closed valve per channel. At most one opens at a time.'],
+  chamber:['Buồng đo duy nhất, lần lượt nhận khí môi trường, bình tảo và Control.','The only chamber. It receives ambient, culture and Control gas in turn.'],
+  power:['Nguồn DC có bảo vệ của cụm này.','Protected DC supply for this assembly.'],
+  wiring:['Dây nguồn và tín hiệu của các linh kiện đang lắp.','Power and signal wiring for installed parts.'],
+};
+/** The compact Hub ESP32 also drives the Control, which the shared description does not mention. */
+export function partDescription(id:string,profile:ProfileId,owner:string):Pair|undefined {
+  if(profile==='standard') return parts[id]?.description;
+  if(owner.startsWith('HUB-')&&id==='mcu') return ['Điều phối van, bơm mẫu, SCD41, SHT31 và điều khiển LED, bơm sục của Control.','Runs valves, sampling pump, SCD41 and SHT31, and drives the Control LED and aeration pump.'];
+  if(owner.startsWith('HUB-')&&id==='driver') return ['Driver cho van chọn kênh và bơm lấy mẫu.','Drivers for selector valves and the sampling pump.'];
+  if(owner.startsWith('HUB-')&&id==='power') return ['Nguồn dùng chung cho Hub và Control.','Shared supply for the Hub and Control.'];
+  return compactText[id]??parts[id]?.description;
+}
+export const ambientLabel=AMBIENT_SOURCE;

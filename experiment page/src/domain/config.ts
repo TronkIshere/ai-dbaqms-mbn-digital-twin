@@ -74,7 +74,7 @@ export function limit(key: Parameter, value: number) {
   return Number.isFinite(value) ? clamp(value, min, max) : initial;
 }
 
-export const faults = ['pump','led','valve','hub','drift','oxygen','carry','blocked','shared','ai','invalid','leak','stuck','offline'] as const;
+export const faults = ['pump','led','valve','hub','drift','oxygen','carry','blocked','shared','ai','invalid','leak','stuck','offline','sensor','swing'] as const;
 export type Fault = typeof faults[number];
 export const SCENARIO_SCHEMA = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,48}$/),
@@ -121,5 +121,7 @@ export const scenarios = [
   make('night',['Chuyển sáng sang tối','Day/night transition'],['Đo khí vào cuối pha sáng để quan sát đổi dấu hô hấp.','Sample near lights-off and inspect signed respiration.'],{},[],{startHour:21}),
   make('ai',['Dịch vụ AI gián đoạn','AI service unavailable'],['Quy tắc cục bộ vẫn chạy khi dịch vụ giả lập vắng mặt.','Local rules continue while the mock AI is unavailable.'],{},['ai']),
   make('invalid',['Lệnh AI không hợp lệ','Invalid AI command'],['Thử lệnh tắt tất cả sục khí và quan sát từ chối.','Try turning off all aeration and inspect the rejection.'],{},['invalid']),
+  make('sensor',['Cảm biến CO₂ của Hub mất tín hiệu','Hub CO₂ sensor offline'],['Phiên đo hết thời gian chờ và không tạo số liệu thay thế.','Sessions time out and no substitute values are created.'],{},['sensor']),
+  make('swing',['CO₂ môi trường dao động nhanh','Fast ambient CO₂ swings'],['Khí nền đổi trong lúc Hub đo. Xem khi nào chênh lệch CO₂ bị đánh dấu không đáng tin.','Background gas changes while the Hub samples. See when the CO₂ difference is marked unreliable.'],{},['swing']),
   make('large',['Mạng 100 nút','100-node network'],['Dùng lưới cụm và chọn từng nút để xem chi tiết.','Use the cluster grid and select a node for detail.'],{},[],{count:100,hubs:10}),
 ];

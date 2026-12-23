@@ -1,13 +1,15 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Activity, Bell, Box, ChevronDown, CircleHelp, FlaskConical, Layers3, Maximize, Minimize, PanelLeft, PanelRight, Pause, Play, RotateCcw, Settings2, SkipForward, Waypoints, X } from 'lucide-react';
 import { localized } from '../domain/config';
-import { ambientCO2, isLight, tickSeconds } from '../domain/simulation';
+import { isLight, tickSeconds } from '../domain/simulation';
+import { reportedAmbient } from '../domain/observations';
 import { parts } from '../scene/parts';
+import { ProfileSwitch } from './HardwareProfile';
 import { Inspector } from './Inspector';
 import { Sidebar } from './Sidebar';
 import { Telemetry } from './Telemetry';
 import { isPartInspection, modes, useApp, type Camera, type Mode, type Quality } from './store';
-import { clockText, useLabels } from './ui';
+import { clockText, fixed, useLabels } from './ui';
 
 const Viewport=lazy(()=>import('../scene/Viewport').then(m=>({default:m.Viewport})));
 const quickViews:Mode[]=['assembled','exploded','transparent','airflow','electronics'];
@@ -63,6 +65,7 @@ function Settings({close}:{close:()=>void}) {
   useEffect(()=>{container.current?.showModal();},[]);
   return <dialog ref={container} className="settings-dialog max-w-[min(330px,94vw)] w-full m-auto p-3.5" onCancel={close}>
     <div className="data-heading"><h2><Settings2 size={17}/>{l('settings')}</h2><button className="icon-btn" aria-label={l('close')} onClick={close}><X size={18}/></button></div>
+    <div className="mb-2.5"><ProfileSwitch/></div>
     <label className="field-label">{l('language')}<select value={lang} onChange={e=>pref('lang',e.target.value)}><option value="vi">Tiếng Việt</option><option value="en">English</option></select></label>
     <label className="field-label">{l('quality')}<select value={quality} onChange={e=>pref('quality',e.target.value as Quality)}>
       {(['auto','low','medium','high'] as const).map(q=><option key={q} value={q}>{l(q)}</option>)}
@@ -109,6 +112,7 @@ function Toolbar({left,right}:{left:()=>void;right:()=>void}) {
     </div>
     <div className="toolbar-divider h-7 w-px"/>
     <div className="top-context flex items-center gap-2 min-w-[85px] whitespace-nowrap"><FlaskConical size={15}/><span>{localized(lang,s.scenario.label)}</span></div>
+    <div className="profile-switch flex-none max-[930px]:hidden"><ProfileSwitch/></div>
     <div className="top-spacer flex-1"/>
     <div className="sim-clock flex items-center gap-2 whitespace-nowrap" title={l('clock')}>
       <span>{l('day')} {String(1+Math.floor(dt/86400)).padStart(2,'0')}</span><b>{clockText(dt)}</b><i className={isLight(s)?'daytime':'nighttime'}/>
@@ -177,7 +181,7 @@ function Footer() {
     <span>{l('simulationOnly')}</span>
     <span className="footer-spacer flex-1"/>
     <button onClick={()=>{set('timeline',true);set('bottomTab','alerts');}} className={warning?'footer-alert':''} aria-label={l('viewAlert')}>
-      <Bell size={13}/>{warning?warning.rule+' · '+warning.nodeId:Math.round(ambientCO2(sim))+' ppm'}
+      <Bell size={13}/>{warning?warning.rule+' · '+warning.nodeId:fixed(reportedAmbient(sim),0)+' ppm'}
     </button>
     <span className="footer-source"><CircleHelp size={13}/> {l('research')}</span>
   </footer>;

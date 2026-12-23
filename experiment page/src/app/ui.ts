@@ -1,4 +1,5 @@
-import { localized, type Pair } from '../domain/config';
+import { localized, type Lang, type Pair } from '../domain/config';
+import type { Availability, Observation } from '../domain/observations';
 import { useApp } from './store';
 
 const copy = {
@@ -55,6 +56,20 @@ export function useLabels() {
   return (key:Label)=>localized(lang,copy[key]);
 }
 export const fixed=(value:number|null|undefined,digits=1)=>value===null||value===undefined?'—':value.toFixed(digits);
+export const availabilityText:Record<Availability,Pair>={
+  VALID:['Hợp lệ','Valid'],NOT_INSTALLED:['Không lắp cảm biến','Not installed'],NOT_SUPPORTED:['Cấu hình không hỗ trợ','Not supported'],
+  NOT_APPLICABLE:['Không áp dụng','Not applicable'],NOT_MEASURED:['Chưa đo','Not measured'],MISSING:['Mất dữ liệu','Missing data'],
+  STALE:['Số đo đã cũ','Stale data'],INVALID:['Phép đo không hợp lệ','Invalid measurement'],
+};
+export function observationText(seen:Observation,lang:Lang,unit='',digits=1) {
+  const state=localized(lang,availabilityText[seen.status]);
+  if(seen.value===null) return state;
+  const value=fixed(seen.value,digits)+(unit&&' '+unit);
+  if(seen.source!=='MANUAL') return value+' · '+localized(lang,['Trực tuyến','Online']);
+  const hours=(seen.age??0)/3600;
+  const age=hours<1?Math.round(hours*60)+' '+localized(lang,['phút trước','min ago']):hours.toFixed(1)+' '+localized(lang,['giờ trước','h ago']);
+  return [value,localized(lang,seen.stage==='INITIAL'?['Đo thủ công đầu mẻ','Manual, batch start']:['Đo thủ công','Manual measurement']),age,...(seen.status==='VALID'?[]:[state])].join(' · ');
+}
 export const currency=(value:number)=>new Intl.NumberFormat('vi-VN',{maximumFractionDigits:0}).format(value)+' ₫';
 export const clockText=(seconds:number)=>[Math.floor(seconds/3600)%24,Math.floor(seconds/60)%60,Math.floor(seconds%60)].map(x=>String(x).padStart(2,'0')).join(':');
 export function download(name:string,value:unknown,mime='application/json') {
