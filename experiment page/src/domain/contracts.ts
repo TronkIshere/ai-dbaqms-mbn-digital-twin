@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { localized, type Lang } from './config';
-import { ambientReading, observe, type Observable } from './observations';
+import { ambientReading, nodeOffline, observe, type Observable } from './observations';
 import { capabilitiesFor, type Capability } from './profiles';
 import { checks } from './rules';
 import { activeAlerts, ambientCO2, ambientPM, biologyScore, channels, flowFor, hasFault, hubId, isLight, lastAmbient, lightFor, maintenance, manual, profileOf, record, reports, summary, topology, type Event, type Node, type Simulation } from './simulation';
@@ -72,7 +72,7 @@ function telemetry(s:Simulation,id:string) {
   return {source:'SIMULATED',observed_at:timestamp(s),schema_version:'1.0', event_id:'preview-'+n.id+'-'+s.clock,device_id:n.id,node_id:n.id,batch_id:n.batch,
     boot_id:'boot-local',sequence:Math.floor(s.clock/5),calibration_version:'CAL-'+String(s.calibration).padStart(2,'0'),
     metrics:{water_temperature_c:s.settings.waterTemp,light_lux:lightFor(s,n),airflow_lpm:flowFor(s,n),ph:n.ph,liquid_volume_l:n.volume},
-    quality_flags:hasFault(s,'offline',n.id)&&n.id==='BN-001'?['MISSING_TELEMETRY']:[],light_phase:isLight(s)?'LIGHT':'DARK'};
+    quality_flags:nodeOffline(s,n)?['MISSING_TELEMETRY']:[],light_phase:isLight(s)?'LIGHT':'DARK'};
 }
 export function inputFor(s:Simulation, endpoint:Endpoint, id:string, event?:Event) {
   const n=s.nodes.find(n=>n.id===id)??s.nodes[0];
@@ -94,7 +94,7 @@ export function inputFor(s:Simulation, endpoint:Endpoint, id:string, event?:Even
       validity:ambientReading(s,n.hub).status,quality_flags:a?.flags??[]};
   }
   if(endpoint==='environment') return {...body,co2_ppm:ambientCO2(s),pm25_ug_m3:ambientPM(s),humidity_pct:s.settings.humidity,air_temperature_c:s.settings.temp,pressure_kpa:s.settings.pressure};
-  if(endpoint==='registration'||endpoint==='heartbeat') return {...body,device_id:n.id,transport:'MQTT',boot_id:'boot-local',online:!hasFault(s,'offline',n.id)};
+  if(endpoint==='registration'||endpoint==='heartbeat') return {...body,device_id:n.id,transport:'MQTT',boot_id:'boot-local',online:!nodeOffline(s,n)};
   if(endpoint==='batch') return {...body,batch_id:n.batch,role:n.blank?'CONTROL':'ALGAE',species:n.blank?null:'Chlorella vulgaris'};
   if(endpoint==='maintenance') return {...body,batch_id:n.batch,operation:event?.code??s.events.find(e=>e.kind==='maintenance'&&e.nodeId===n.id)?.code??null};
   if(endpoint==='config') return {...body,parts:s.parts,pm_enabled:s.pmEnabled,hubs:s.hubs.length,hardware_profile:s.hardwareProfile,

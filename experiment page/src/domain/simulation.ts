@@ -607,6 +607,8 @@ export function service(state:Simulation,id:string,action:Action,percent=25) {
     delete s.measurements[n.id];
     for(const h of s.hubs) if(h.pending?.nodeId===n.id) h.pending=null;
     s.manuals=s.manuals.filter(r=>r.nodeId!==n.id);
+    // Nothing measures the old culture any more, so its alerts could never recover.
+    for(const a of s.alerts) if(!a.recovered&&a.nodeId===n.id&&a.rule.startsWith('BIO')) closeAlert(s,a,a.rule);
     if(profileOf(s).layout) addManual(s,n,'ph','INITIAL');
   }
   if(action==='clean') {n.cleanAt=s.clock;s.removedFaults.leak=[...(s.removedFaults.leak??[]),id];}
@@ -624,11 +626,18 @@ export function service(state:Simulation,id:string,action:Action,percent=25) {
   return s;
 }
 export function activeAlerts(s:Simulation) { return s.alerts.filter(a=>!a.recovered); }
+/** Ends an alert and forgets its rule state, so the rule starts again after the usual rest if the cause is still there. */
+function closeAlert(s:Simulation,alert:Alert,code:string) {
+  const key=alert.rule+':'+alert.nodeId;
+  alert.recovered=true;
+  if(s.memory[key]?.active===alert.id) s.memory[key]={since:-1,until:s.clock+120};
+  record(s,'recovery',code,alert.nodeId,alert.id);
+}
 export function setAlert(state:Simulation,id:string,resolved:boolean) {
   const s=structuredClone(state);const alert=s.alerts.find(a=>a.id===id);
   if(!alert) return state;
   alert.acknowledged=true;
-  if(resolved){alert.recovered=true;record(s,'recovery','OPERATOR_RESOLVE',alert.nodeId,alert.id);}
+  if(resolved&&!alert.recovered) closeAlert(s,alert,'OPERATOR_RESOLVE');
   return s;
 }
 export function summary(s:Simulation) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { scenarios, SCENARIO_SCHEMA } from './config';
 import { bom, compatibility } from './hardware';
-import { advance, density, flowFor, gasMass, initialize, maintenance, parameter, particleFilter, primaryExhaust, replacePart, samplingOpen, service, topology, valveAt } from './simulation';
+import { advance, density, flowFor, gasMass, initialize, maintenance, parameter, particleFilter, primaryExhaust, recordManual, replacePart, samplingOpen, service, setAlert, topology, valveAt, type Simulation } from './simulation';
 import { assessment, decideProposal, dispatchIntent, inputFor, parseIntent, runMock, telemetrySchema } from './contracts';
 
 const scenario=(id:string)=>scenarios.find(s=>s.id===id)!;
@@ -61,6 +61,26 @@ describe('operations',()=>{
     expect(base.alerts.some(a=>a.rule==='HW-01'&&!a.recovered)).toBe(true);
     const restored=service(base,'BN-001','repair');
     expect(restored.alerts.some(a=>a.rule==='HW-01'&&a.recovered)).toBe(true);
+  });
+  it('raises an alert again when a person resolved it but the cause remains',()=>{
+    const pump=scenarios.find(s=>s.faults.includes('pump'))!;
+    const open=(s:Simulation)=>s.alerts.filter(a=>a.rule==='HW-01'&&!a.recovered);
+    const broken=advance(initialize(pump),600);
+    const resolved=setAlert(broken,open(broken)[0].id,true);
+    expect(open(advance(resolved,60))).toHaveLength(0);
+    expect(open(advance(resolved,600))).toHaveLength(1);
+  });
+  it('ends the alerts of a culture when the next batch starts',()=>{
+    let s=recordManual(initialize(scenario('normal'),undefined,'costOptimized',2),'BN-001','od',1);
+    s=recordManual(advance(s,3600),'BN-001','od',.5);
+    const declining=(s:Simulation)=>s.alerts.some(a=>a.rule==='BIO-08'&&!a.recovered);
+    expect(declining(s)).toBe(true);
+    expect(declining(advance(service(s,'BN-001','batch'),3600))).toBe(false);
+  });
+  it('flags the telemetry of every vessel that lost its connection',()=>{
+    const s=advance(initialize(scenario('shared')),300);
+    const lost=s.nodes.filter(n=>(inputFor(s,'telemetry',n.id) as {quality_flags:string[]}).quality_flags.includes('MISSING_TELEMETRY')).map(n=>n.id);
+    expect(lost).toEqual(['BN-001','BN-003','BN-005']);
   });
   it('updates the cost, warns for address collision, and protects invalid swaps',()=>{
     const base=initialize(scenario('normal'));
