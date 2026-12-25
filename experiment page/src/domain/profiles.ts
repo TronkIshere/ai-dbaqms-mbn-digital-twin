@@ -65,7 +65,7 @@ export const hardwareProfiles:Record<ProfileId,Profile>={
     label:['Tiêu chuẩn','Standard'],
     summary:['Cấu hình nghiên cứu gốc, đo CO₂ vào và ra bằng hai cảm biến.','Original research configuration with paired inlet and outlet CO₂ sensors.'],
     layout:null,maxNodes:100,maxHubs:20,
-    capabilities:{algae:standardNode,control:standardNode},
+    capabilities:{algae:standardNode,control:{...standardNode,culture_model:'NOT_APPLICABLE'}},
     parts:{algae:nodeParts,control:nodeParts,hub:hubParts,pm:pmParts},
     selection:null,sampling:{ambientChannel:false},controlDriver:'node',
     monitoring:{manualHours:24,ambientDriftPpm:0,referenceGapSeconds:0,sessionSeconds:270},
